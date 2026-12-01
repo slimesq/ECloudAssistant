@@ -15,7 +15,7 @@ public:
     virtual bool Open(AVConfig& video_config) override;
     virtual void Close() override;
     virtual AVPacketPtr Encode(
-        quint8 const* data, quint32 width, quint32 height, quint32 data_size, quint64 pts = 0);
+        quint8 const* data, quint32 width, quint32 height, quint32 data_size, qint64 pts = -1);
 
 private:
     qint64 pts_;

@@ -1,5 +1,6 @@
 ﻿#ifndef RTMPPUBLISHER_H
 #define RTMPPUBLISHER_H
+#include <atomic>
 #include "rtmp.h"
 #include "EventLoop.h"
 #include "TimeStamp.h"
@@ -12,19 +13,18 @@ public:
     ~RtmpPublisher();
     int SetMediaInfo(MediaInfo media_info);
     int OpenUrl(std::string url, int msec);
-    int PushVideoFrame(uint8_t* data, uint32_t size);
+    int PushVideoFrame(uint8_t const* _data, uint32_t _size);
     int PushAudioFrame(uint8_t* data, uint32_t size);
     void Close();
     bool IsConnected();
 
 private:
     RtmpPublisher(EventLoop* event_loop);
-    bool IsKeyFrame(uint8_t* data, uint32_t size);
     EventLoop* event_loop_ = nullptr;
     TaskScheduler* task_scheduler_ = nullptr;
     std::shared_ptr<RtmpConnection> rtmp_conn_;
     MediaInfo media_info_;
-    bool has_key_frame_ = false;
+    std::atomic_bool has_key_frame_{false};
     Timestamp timestamp_;
     std::shared_ptr<char> avc_sequence_header_;
     std::shared_ptr<char> aac_sequence_header_;

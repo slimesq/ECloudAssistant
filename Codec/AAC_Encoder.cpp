@@ -1,5 +1,7 @@
 ﻿#include "AAC_Encoder.h"
 #include "AudioEncoder.h"
+#include <cstring>
+#include <limits>
 
 AACEncoder::AACEncoder()
 {
@@ -19,11 +21,16 @@ bool AACEncoder::Open(int samplerate, int channels, int format, int bitrate_kbps
         //已经初始化完毕
         return false;
     }
-    //没有初始化
-    AVConfig encoder_config;
+    const qint64 bitrate{static_cast<qint64>(bitrate_kbps) * 1000};
+    if (bitrate < 0 || bitrate > (std::numeric_limits<quint32>::max)())
+    {
+        return false;
+    }
+
+    AVConfig encoder_config{};
     encoder_config.audio.samplerate = samplerate;
     encoder_config.audio.channels = channels;
-    encoder_config.audio.bitrate = bitrate_kbps;
+    encoder_config.audio.bitrate = static_cast<quint32>(bitrate);
     encoder_config.audio.format = (AVSampleFormat)format;
     //初始化这个编码器
     if (!AAC_encoder_->Open(encoder_config))
@@ -58,21 +65,21 @@ int AACEncoder::GetFrames()
 
 int AACEncoder::GetSpecificConfig(uint8_t* buf, int max_buf_size)
 {
-    //再是获取编码器参数
-    //先要获取编码器上下文
-    AVCodecContext* codecContxt = AAC_encoder_->GetAVCodecContext();
-    if (!codecContxt)
+    auto const* const codecContext{this->AAC_encoder_ ? this->AAC_encoder_->GetAVCodecContext()
+                                                     : nullptr};
+    if (!buf || !codecContext || !codecContext->extradata)
     {
         return -1;
     }
-    //还需要判断这个上下文参数大小跟这个输入大小对比
-    if (max_buf_size < codecContxt->extradata_size)
+
+    const auto size{codecContext->extradata_size};
+    if (size <= 0 || size > max_buf_size)
     {
         return -1;
     }
-    //再将参数拷贝出去
-    memcpy(buf, codecContxt->extradata, codecContxt->extradata_size);
-    return codecContxt->extradata_size;
+
+    std::memcpy(buf, codecContext->extradata, size);
+    return size;
 }
 
 AVPacketPtr AACEncoder::Encode(uint8_t const* pcm, int samples)

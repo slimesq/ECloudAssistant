@@ -101,7 +101,7 @@ void VideoEncoder::Close()
 }
 
 AVPacketPtr VideoEncoder::Encode(
-    quint8 const* data, quint32 width, quint32 height, quint32 data_size, quint64 pts)
+    quint8 const* data, quint32 width, quint32 height, quint32 data_size, qint64 pts)
 {
     //开始编码
     if (!is_initialzed_)
@@ -156,7 +156,7 @@ AVPacketPtr VideoEncoder::Encode(
     }
 
     //更新out_frame参数
-    out_frame->pts = pts >= 0 ? pts : pts_++;
+    out_frame->pts = pts >= 0 ? pts : this->pts_++;
     out_frame->pict_type = AV_PICTURE_TYPE_NONE;
 
     //再去编码

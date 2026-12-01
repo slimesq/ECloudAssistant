@@ -26,7 +26,7 @@ public:
     void setCallback(PacketCallback callback);
     WAVEFORMATEX* getAudioFormat() const
     {
-        return m_mixFormat;
+        return this->m_mixFormat.get();
     }
 
 private:
@@ -45,7 +45,7 @@ private:
     uint32_t m_pcmBufSize;
     uint32_t m_bufferFrameCount;
     PacketCallback m_callback;
-    WAVEFORMATEX* m_mixFormat = NULL;
+    std::unique_ptr<WAVEFORMATEX, decltype(&::CoTaskMemFree)> m_mixFormat{nullptr, &::CoTaskMemFree};
     std::shared_ptr<uint8_t> m_pcmBuf;  //捕获之后pcm缓存的这个pcmBuf中
     REFERENCE_TIME m_hnsActualDuration;
     std::shared_ptr<std::thread> m_threadPtr;

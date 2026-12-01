@@ -52,15 +52,18 @@ int WASAPICapture::init()
     }
 
     //获取音频格式
-    hr = m_audioClient->GetMixFormat(&m_mixFormat);
+    WAVEFORMATEX* mixFormat{};
+    hr = this->m_audioClient->GetMixFormat(&mixFormat);
     if (FAILED(hr))
     {
         qDebug() << "GetMixFormat failed";
         return -1;
     }
 
+    this->m_mixFormat.reset(mixFormat);
+
     //调整输出格式为16方便后续编码
-    adjustFormatTo16Bits(m_mixFormat);
+    this->adjustFormatTo16Bits(this->m_mixFormat.get());
 
     //初始化音频客户端
 
@@ -68,7 +71,7 @@ int WASAPICapture::init()
                                    AUDCLNT_STREAMFLAGS_LOOPBACK,
                                    REFTIMES_PER_SEC,
                                    0,
-                                   m_mixFormat,
+                                   this->m_mixFormat.get(),
                                    NULL);
     if (FAILED(hr))
     {
@@ -247,7 +250,7 @@ int WASAPICapture::capture()
 
         if (m_callback)
         {
-            this->m_callback(this->m_mixFormat, this->m_pcmBuf.get(), numFrameAvailabel);
+            this->m_callback(this->m_mixFormat.get(), this->m_pcmBuf.get(), numFrameAvailabel);
         }
 
         //释放这个缓存

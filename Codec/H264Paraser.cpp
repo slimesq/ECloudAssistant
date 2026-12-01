@@ -1,77 +1,41 @@
 ﻿#include "H264Paraser.h"
-#include <cstring>
+
+namespace
+{
+uint8_t const* findStartCode(uint8_t const* _begin, uint8_t const* _end)
+{
+    for (auto const* pos{_begin}; _end - pos >= 3; ++pos)
+    {
+        if (pos[0] == 0 && pos[1] == 0 && pos[2] == 1)
+        {
+            return pos > _begin && pos[-1] == 0 ? pos - 1 : pos;
+        }
+    }
+    return _end;
+}
+}  // namespace
 
 H264Paraser::H264Paraser()
 {
 }
 
-H264Paraser::Nal H264Paraser::findNal(uint8_t const* data, uint32_t size)
+H264Paraser::Nal H264Paraser::findNal(uint8_t const* _data, uint32_t _size)
 {
-    Nal nal(nullptr, nullptr);
-    if (size < 5)  //因为sps或者pps会大于5，因为这个startcode就是3-4字节，而且这个pps四字节
+    if (!_data || _size < 4)
     {
-        return nal;
+        return {};
     }
 
-    nal.second = const_cast<uint8_t*>(data) + (size - 1);
-
-    uint32_t startCode = 0;
-    uint32_t pos = 0;
-    uint8_t prefix[3] = {0};
-    memcpy(prefix, data, 3);
-
-    size -= 3;
-    data += 2;
-
-    while (size--)
+    auto const* end{_data + _size};
+    for (auto const* start{findStartCode(_data, end)}; start != end;)
     {
-        if ((prefix[pos % 3]) == 0 && (prefix[(pos + 1) % 3]) == 0 && (prefix[(pos + 2) % 3]) == 1)
+        auto const* header{start + (start[2] == 1 ? 3 : 4)};
+        auto const* next{findStartCode(header, end)};
+        if (header != next)
         {
-            //00 00 01
-            if (nal.first == nullptr)
-            {
-                nal.first = const_cast<uint8_t*>(data) + 1;  //偏移这个startcode
-                startCode = 3;
-            }
-            //退出
-            else if (startCode == 3)  //就说明找到了下一个startcode
-            {
-                //更新尾部
-                nal.second = const_cast<uint8_t*>(data) - 3;  //减去前缀
-            }
+            return {header, next};
         }
-        else if ((prefix[pos % 3]) == 0 && (prefix[(pos + 1) % 3]) == 0 &&
-                 (prefix[(pos + 2) % 3]) == 0)
-        {
-            //00 00 00 01
-            if (*(data + 1) == 0x01)
-            {
-                if (nal.first == nullptr)
-                {
-                    if (size >= 1)
-                    {
-                        nal.first = const_cast<uint8_t*>(data) + 2;  //偏移四字节，
-                    }
-                    else
-                    {
-                        break;
-                    }
-                    startCode = 4;
-                }
-                else if (startCode == 4)  //找到下一个nal头
-                {
-                    //更新尾部
-                    nal.second = const_cast<uint8_t*>(data) - 3;  //前缀
-                    break;
-                }
-            }
-        }
-        //更新前缀
-        prefix[(pos++) % 3] = *(++data);
+        start = next;
     }
-    if (nal.first == nullptr)
-    {
-        nal.second == nullptr;
-    }
-    return nal;
+    return {};
 }

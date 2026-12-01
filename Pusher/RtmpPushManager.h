@@ -1,5 +1,6 @@
 ﻿#ifndef RTMPPUSHMANAGER_H
 #define RTMPPUSHMANAGER_H
+#include <atomic>
 #include <thread>
 #include <memory>
 #include "RtmpPublisher.h"
@@ -30,13 +31,12 @@ protected:
     void EncodeAudio();
     void StopEncoder();
     void StopCapture();
-    bool IsKeyFrame(uint8_t const* data, uint32_t size);
     void PushVideo(quint8 const* data, quint32 size);
     void PushAudio(quint8 const* data, quint32 size);
 
 private:
-    bool exit_ = false;
-    bool isConnect = false;
+    std::atomic_bool exit_{false};
+    std::atomic_bool isConnect{false};
     EventLoop* loop_ = nullptr;
     std::unique_ptr<AACEncoder> aac_encoder_;
     std::unique_ptr<H264Encoder> h264_encoder_;

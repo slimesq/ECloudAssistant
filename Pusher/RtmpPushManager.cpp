@@ -32,7 +32,8 @@ bool RtmpPushManager::Open(QString const& str)
         return false;
     }
 
-    isConnect = true;
+    this->exit_ = false;
+    this->isConnect = true;
 
     // 开始采集视频
     videoCaptureThread_.reset(new std::thread([this]() { this->EncodeVideo(); }));
@@ -90,27 +91,42 @@ bool RtmpPushManager::Init()
     {
         return false;
     }
-    // 获取sps pps
-    H264Paraser::Nal sps = H264Paraser::findNal(extradata, extradatdSize);
-    if (sps.first != nullptr && sps.second != nullptr && (*sps.first & 0x1f) == 7)  // sps数据
+    auto const* const videoConfigEnd{extradata + extradatdSize};
+    for (uint8_t const* next{extradata}; next < videoConfigEnd;)
     {
-        mediaInfo.sps_size = sps.second - sps.first + 1;
-        mediaInfo.sps.reset(new uint8_t[mediaInfo.sps_size], std::default_delete<uint8_t[]>());
-        memcpy(mediaInfo.sps.get(), sps.first, mediaInfo.sps_size);
-        // pps
-        H264Paraser::Nal pps =
-            H264Paraser::findNal(sps.second, extradatdSize - (sps.second - (uint8_t*)extradata));
-        if (pps.first != nullptr && pps.second != nullptr && (*pps.first & 0x1f) == 8)  // pps数据
+        auto const nal{H264Paraser::findNal(next, static_cast<uint32_t>(videoConfigEnd - next))};
+        if (!nal.first)
         {
-            mediaInfo.pps_size = pps.second - pps.first + 1;
-            mediaInfo.pps.reset(new uint8_t[mediaInfo.pps_size], std::default_delete<uint8_t[]>());
-            memcpy(mediaInfo.pps.get(), pps.first, mediaInfo.pps_size);
+            break;
+        }
+        next = nal.second;
+        auto const size{static_cast<uint32_t>(nal.second - nal.first)};
+        auto const type{*nal.first & 0x1f};
+        if (type == 7 && size >= 4 && !mediaInfo.sps)
+        {
+            mediaInfo.sps_size = size;
+            mediaInfo.sps.reset(new uint8_t[mediaInfo.sps_size], std::default_delete<uint8_t[]>{});
+            memcpy(mediaInfo.sps.get(), nal.first, size);
+        }
+        else if (type == 8 && !mediaInfo.pps)
+        {
+            mediaInfo.pps_size = size;
+            mediaInfo.pps.reset(new uint8_t[mediaInfo.pps_size], std::default_delete<uint8_t[]>{});
+            memcpy(mediaInfo.pps.get(), nal.first, size);
         }
     }
+    if (!mediaInfo.sps || !mediaInfo.pps)
+    {
+        return false;
+    }
     // 添加音频参数
-    uint32_t audioExtraSize = aac_encoder_->GetSpecificConfig(extradata, 1024);
+    const int audioExtraSize{this->aac_encoder_->GetSpecificConfig(extradata, sizeof(extradata))};
+    if (audioExtraSize <= 0)
+    {
+        return false;
+    }
 
-    mediaInfo.audio_specific_config_size = audioExtraSize;
+    mediaInfo.audio_specific_config_size = static_cast<uint32_t>(audioExtraSize);
     mediaInfo.audio_specific_config.reset(new uint8_t[mediaInfo.audio_specific_config_size],
                                           std::default_delete<uint8_t[]>());
     // 拷贝数据
@@ -124,22 +140,20 @@ bool RtmpPushManager::Init()
 void RtmpPushManager::Close()
 {
     // 释放资源
-    exit_ = true;  // 结束线程
-    isConnect = false;
-    if (pusher_ && pusher_->IsConnected())
+    this->exit_ = true;
+    this->isConnect = false;
+    this->StopEncoder();
+    if (this->pusher_)
     {
-        pusher_->Close();
-        pusher_.reset();
-        pusher_ = nullptr;
+        this->pusher_->Close();
+        this->pusher_.reset();
     }
-
-    StopEncoder();
-    StopCapture();
+    this->StopCapture();
 }
 
 void RtmpPushManager::EncodeVideo()
 {
-    // 我们控制发送速率 每一秒发送30张
+    // 我们控制发送速率 每30ms发送1张
     static Timestamp timeStamp;
     uint32_t fameRate = 30;
     while (!exit_ && isConnect)
@@ -263,41 +277,11 @@ void RtmpPushManager::StopCapture()
     }
 }
 
-bool RtmpPushManager::IsKeyFrame(uint8_t const* data, uint32_t size)
-{
-    // 判断关键帧 startcode 3 4
-    int startcode = 0;
-    if (data[0] == 0 && data[1] == 0 && data[2] == 0)
-    {
-        startcode = 3;
-    }
-    else if (data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 0)
-    {
-        startcode = 4;
-    }
-
-    // 再去获取类型
-    int type = data[startcode] & 0x1f;
-    if (type == 5 || type == 7)  // 关键帧
-    {
-        return true;
-    }
-    return false;
-}
-
 void RtmpPushManager::PushVideo(quint8 const* data, quint32 size)
 {
-    // 推送视频
-    // 准备buffer size = video size - 4 //startcode
-    std::shared_ptr<uint8_t> frame(new uint8_t[size - 4], std::default_delete<uint8_t[]>());
-    // 拷贝数据
-    memcpy(frame.get(), data + 4, size - 4);
-    if (size > 0)
+    if (this->pusher_ && this->pusher_->IsConnected())
     {
-        if (pusher_ && pusher_->IsConnected())
-        {
-            pusher_->PushVideoFrame(frame.get(), size - 4);
-        }
+        this->pusher_->PushVideoFrame(data, size);
     }
 }
 

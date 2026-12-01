@@ -3,6 +3,25 @@
 #include <cstdint>
 #include <string>
 #include <array>
+#include <algorithm>
+#include <cstddef>
+
+namespace protocol
+{
+template <std::size_t Capacity>
+void setFixedString(std::array<char, Capacity>& _field, std::string const& _value)
+{
+    auto const count{_value.copy(_field.data(), _field.size())};
+    std::fill(_field.begin() + count, _field.end(), '\0');
+}
+
+template <std::size_t Capacity>
+std::string getFixedString(std::array<char, Capacity> const& _field)
+{
+    auto const end{std::find(_field.begin(), _field.end(), '\0')};
+    return std::string{_field.begin(), end};
+}
+}  // namespace protocol
 
 #pragma pack(push, 1)
 enum Cmd : uint16_t
@@ -75,42 +94,42 @@ struct UserRegister : public packet_head
         cmd = Register;
         len = sizeof(UserRegister);
     }
-    void SetCode(std::string const& str)
+    void SetCode(std::string const& _value)
     {
-        str.copy(code.data(), code.size(), 0);
+        protocol::setFixedString(this->code, _value);
     }
-    std::string GetCode()
+    std::string GetCode() const
     {
-        return std::string(code.data());
+        return protocol::getFixedString(this->code);
     }
-    void SetName(std::string const& str)
+    void SetName(std::string const& _value)
     {
-        str.copy(name.data(), name.size(), 0);
+        protocol::setFixedString(this->name, _value);
     }
-    std::string GetName()
+    std::string GetName() const
     {
-        return std::string(name.data());
+        return protocol::getFixedString(this->name);
     }
-    void SetCount(std::string const& str)
+    void SetCount(std::string const& _value)
     {
-        str.copy(count.data(), count.size(), 0);
+        protocol::setFixedString(this->count, _value);
     }
-    std::string GetCount()
+    std::string GetCount() const
     {
-        return std::string(count.data());
+        return protocol::getFixedString(this->count);
     }
-    void SetPasswd(std::string const& str)
+    void SetPasswd(std::string const& _value)
     {
-        str.copy(passwd.data(), passwd.size(), 0);
+        protocol::setFixedString(this->passwd, _value);
     }
-    std::string GetPasswd()
+    std::string GetPasswd() const
     {
-        return std::string(passwd.data());
+        return protocol::getFixedString(this->passwd);
     }
-    std::array<char, 20> code;
-    std::array<char, 20> name;
-    std::array<char, 12> count;
-    std::array<char, 20> passwd;
+    std::array<char, 20> code{};
+    std::array<char, 20> name{};
+    std::array<char, 12> count{};
+    std::array<char, 20> passwd{};
     uint64_t timestamp;
 };
 
@@ -121,33 +140,33 @@ struct UserLogin : public packet_head
         cmd = Login;
         len = sizeof(UserLogin);
     }
-    void SetCode(std::string const& str)
+    void SetCode(std::string const& _value)
     {
-        str.copy(code.data(), code.size(), 0);
+        protocol::setFixedString(this->code, _value);
     }
-    std::string GetCode()
+    std::string GetCode() const
     {
-        return std::string(code.data());
+        return protocol::getFixedString(this->code);
     }
-    void SetCount(std::string const& str)
+    void SetCount(std::string const& _value)
     {
-        str.copy(count.data(), count.size(), 0);
+        protocol::setFixedString(this->count, _value);
     }
-    std::string GetCount()
+    std::string GetCount() const
     {
-        return std::string(count.data());
+        return protocol::getFixedString(this->count);
     }
-    void SetPasswd(std::string const& str)
+    void SetPasswd(std::string const& _value)
     {
-        str.copy(passwd.data(), passwd.size(), 0);
+        protocol::setFixedString(this->passwd, _value);
     }
-    std::string GetPasswd()
+    std::string GetPasswd() const
     {
-        return std::string(passwd.data());
+        return protocol::getFixedString(this->passwd);
     }
-    std::array<char, 20> code;
-    std::array<char, 12> count;
-    std::array<char, 33> passwd;  //Md5
+    std::array<char, 20> code{};
+    std::array<char, 12> count{};
+    std::array<char, 33> passwd{};  //Md5
     uint64_t timestamp;
 };
 
@@ -168,17 +187,18 @@ struct LoginResult : public packet_head
         cmd = Login;
         len = sizeof(LoginResult);
     }
-    void SetIp(std::string const& str)
+    void SetIp(std::string const& _value)
     {
-        str.copy(ctrSvrIp.data(), ctrSvrIp.size(), 0);
+        protocol::setFixedString(this->ctrSvrIp, _value);
+        this->ctrSvrIp.back() = '\0';
     }
-    std::string GetIp()
+    std::string GetIp() const
     {
-        return std::string(ctrSvrIp.data());
+        return protocol::getFixedString(this->ctrSvrIp);
     }
     ResultCode resultCode;
     uint16_t port;
-    std::array<char, 16> ctrSvrIp;
+    std::array<char, 16> ctrSvrIp{};
 };
 
 struct UserDestory : public packet_head
@@ -188,15 +208,15 @@ struct UserDestory : public packet_head
         cmd = Destory;
         len = sizeof(UserDestory);
     }
-    void SeCode(std::string const& str)
+    void SeCode(std::string const& _value)
     {
-        str.copy(code.data(), code.size(), 0);
+        protocol::setFixedString(this->code, _value);
     }
-    std::string GetCode()
+    std::string GetCode() const
     {
-        return std::string(code.data());
+        return protocol::getFixedString(this->code);
     }
-    std::array<char, 20> code;
+    std::array<char, 20> code{};
 };
 
 struct Monitor_body : public packet_head
@@ -207,13 +227,14 @@ struct Monitor_body : public packet_head
         len = sizeof(Monitor_body);
         ip.fill('\0');
     }
-    void SetIp(std::string const& str)
+    void SetIp(std::string const& _value)
     {
-        str.copy(ip.data(), ip.size(), 0);
+        protocol::setFixedString(this->ip, _value);
+        this->ip.back() = '\0';
     }
-    std::string GetIp()
+    std::string GetIp() const
     {
-        return std::string(ip.data());
+        return protocol::getFixedString(this->ip);
     }
     uint8_t mem;
     std::array<char, 16> ip;
@@ -229,13 +250,13 @@ struct Join_body : public packet_head
         len = sizeof(Join_body);
         id.fill('\0');
     }
-    void SetId(std::string const& str)
+    void SetId(std::string const& _value)
     {
-        str.copy(id.data(), id.size(), 0);
+        protocol::setFixedString(this->id, _value);
     }
-    std::string GetId()
+    std::string GetId() const
     {
-        return std::string(id.data());
+        return protocol::getFixedString(this->id);
     }
     std::array<char, 10> id;
 };
@@ -264,13 +285,13 @@ struct ObtainStream_body : public packet_head
         len = sizeof(ObtainStream_body);
         id.fill('\0');
     }
-    void SetId(std::string const& str)
+    void SetId(std::string const& _value)
     {
-        str.copy(id.data(), id.size(), 0);
+        protocol::setFixedString(this->id, _value);
     }
-    std::string GetId()
+    std::string GetId() const
     {
-        return std::string(id.data());
+        return protocol::getFixedString(this->id);
     }
     std::array<char, 10> id;
 };
@@ -308,13 +329,13 @@ struct CreateStreamReply_body : public packet_head
         result = SERVER_ERROR;
         streamAddres.fill('\0');
     }
-    void SetstreamAddres(std::string const& str)
+    void SetstreamAddres(std::string const& _value)
     {
-        str.copy(streamAddres.data(), streamAddres.size(), 0);
+        protocol::setFixedString(this->streamAddres, _value);
     }
-    std::string GetstreamAddres()
+    std::string GetstreamAddres() const
     {
-        return std::string(streamAddres.data());
+        return protocol::getFixedString(this->streamAddres);
     }
     void SetCode(ResultCode const code)
     {
@@ -334,13 +355,13 @@ struct PlayStream_body : public packet_head
         result = SERVER_ERROR;
         streamAddres.fill('\0');
     }
-    void SetstreamAddres(std::string const& str)
+    void SetstreamAddres(std::string const& _value)
     {
-        str.copy(streamAddres.data(), streamAddres.size(), 0);
+        protocol::setFixedString(this->streamAddres, _value);
     }
-    std::string GetstreamAddres()
+    std::string GetstreamAddres() const
     {
-        return std::string(streamAddres.data());
+        return protocol::getFixedString(this->streamAddres);
     }
     void SetCode(ResultCode const code)
     {

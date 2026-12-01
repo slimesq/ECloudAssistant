@@ -1,4 +1,7 @@
 ﻿#include "RtmpPublisher.h"
+#include "H264Paraser.h"
+#include <cstring>
+#include <vector>
 
 std::shared_ptr<RtmpPublisher> RtmpPublisher::Create(EventLoop* loop)
 {
@@ -123,63 +126,75 @@ int RtmpPublisher::OpenUrl(std::string url, int msec)
     //创建rtmp_conn_
     rtmp_conn_.reset(new RtmpConnection(
         shared_from_this(), event_loop_->GetTaskSchduler().get(), socket.GetSocket()));
+    this->has_key_frame_ = false;
 
     //连接成功，我们需要开始rtmp握手
     rtmp_conn_->Handshake();
     return 0;
 }
 
-int RtmpPublisher::PushVideoFrame(uint8_t* data, uint32_t size)
+int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
 {
-    if (rtmp_conn_ == nullptr || rtmp_conn_->IsClosed() || size <= 5)
+    if (!this->rtmp_conn_ || this->rtmp_conn_->IsClosed() || !_data || _size == 0)
+    {
+        return -1;
+    }
+    if (!this->rtmp_conn_->IsPublishing())
+    {
+        return 0;
+    }
+
+    std::vector<H264Paraser::Nal> nals;
+    uint64_t payloadSize{5};  // FLV 视频头、AVCPacketType、CompositionTime
+    bool isKeyFrame{false};
+    auto const* const end{_data + _size};
+    for (auto const* next{_data}; next < end;)
+    {
+        auto const nal{H264Paraser::findNal(next, static_cast<uint32_t>(end - next))};
+        if (!nal.first)
+        {
+            break;
+        }
+        nals.push_back(nal);
+        isKeyFrame |= (*nal.first & 0x1f) == 5;
+        payloadSize += 4 + static_cast<uint64_t>(nal.second - nal.first);
+        next = nal.second;
+    }
+    if (nals.empty() || payloadSize > 0xffffff)
     {
         return -1;
     }
 
-    if (media_info_.video_codec_id == RTMP_CODEC_ID_H264)
+    const bool firstKeyFrame{this->media_info_.video_codec_id == RTMP_CODEC_ID_H264 &&
+                             !this->has_key_frame_};
+    if (firstKeyFrame)
     {
-        //是否已经发送第一个包
-        if (!has_key_frame_)
+        if (!isKeyFrame)
         {
-            if (this->IsKeyFrame(data, size))
-            {
-                has_key_frame_ = true;
-                rtmp_conn_->SendVideoData(0, avc_sequence_header_, avc_sequence_header_size_);
-                this->rtmp_conn_->SendAudioData(
-                    0, this->aac_sequence_header_, this->aac_sequence_header_size_);
-            }
-            else
-            {
-                return 0;
-            }
+            return 0;
         }
+        this->rtmp_conn_->SendVideoData(0, this->avc_sequence_header_, this->avc_sequence_header_size_);
+        this->rtmp_conn_->SendAudioData(0, this->aac_sequence_header_, this->aac_sequence_header_size_);
     }
-    uint64_t timestamp = timestamp_.Elapsed();
-    //如果已经发送第一个包
-    //发送视频 tag + 264数据
-    std::shared_ptr<char> playload(new char[size + 4096], std::default_delete<char[]>());
-    uint32_t playload_size = 0;
 
-    //填充这个tag
-    uint8_t* body = (uint8_t*)playload.get();
-    uint32_t index = 0;
-    body[index++] = this->IsKeyFrame(data, size) ? 0x17 : 0x27;
-    body[index++] = 1;
-
-    body[index++] = 0;
-    body[index++] = 0;
-    body[index++] = 0;
-
-    body[index++] = (size >> 24) & 0xff;
-    body[index++] = (size >> 16) & 0xff;
-    body[index++] = (size >> 8) & 0xff;
-    body[index++] = (size) & 0xff;
-
-    //拷贝
-    memcpy(body + index, data, size);
-    index += size;
-    playload_size = index;
-    rtmp_conn_->SendVideoData(timestamp, playload, playload_size);
+    auto const size{static_cast<uint32_t>(payloadSize)};
+    std::shared_ptr<char> payload{new char[size], std::default_delete<char[]>{}};
+    auto* const body{payload.get()};
+    body[0] = isKeyFrame ? 0x17 : 0x27;
+    body[1] = 1;
+    WriteUint24BE(body + 2, 0);
+    auto* output{body + 5};
+    for (auto const& nal : nals)
+    {
+        auto const length{static_cast<uint32_t>(nal.second - nal.first)};
+        WriteUint32BE(output, length);
+        std::memcpy(output + 4, nal.first, length);
+        output += 4 + length;
+    }
+    if (this->rtmp_conn_->SendVideoData(this->timestamp_.Elapsed(), payload, size) && firstKeyFrame)
+    {
+        this->has_key_frame_ = true;
+    }
     return 0;
 }
 
@@ -189,7 +204,8 @@ int RtmpPublisher::PushAudioFrame(uint8_t* data, uint32_t size)
     {
         return -1;
     }
-    if (media_info_.audio_codec_id == RTMP_CODEC_ID_AAC && has_key_frame_)
+    if (this->rtmp_conn_->IsPublishing() && this->media_info_.audio_codec_id == RTMP_CODEC_ID_AAC &&
+        this->has_key_frame_)
     {
         uint64_t timestamp = timestamp_.Elapsed();
         uint32_t play_size = size + 2;
@@ -219,28 +235,6 @@ bool RtmpPublisher::IsConnected()
     if (rtmp_conn_)
     {
         return (!rtmp_conn_->IsClosed());
-    }
-    return false;
-}
-
-bool RtmpPublisher::IsKeyFrame(uint8_t* data, uint32_t size)
-{
-    //判断关键帧 startcode 3 4
-    int startcode = 0;
-    if (data[0] == 0 && data[1] == 0 && data[2] == 0)
-    {
-        startcode = 3;
-    }
-    else if (data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 0)
-    {
-        startcode = 4;
-    }
-
-    //再去获取类型
-    int type = data[startcode] & 0x1f;
-    if (type == 5 || type == 7)  //关键帧
-    {
-        return true;
     }
     return false;
 }

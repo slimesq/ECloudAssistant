@@ -73,6 +73,7 @@ bool RtmpConnection::OnRead(BufferReader& buffer)
 
 void RtmpConnection::OnClose()
 {
+    this->is_publishing_ = false;
     this->DeleteStream();
 }
 

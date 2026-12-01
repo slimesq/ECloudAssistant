@@ -8,7 +8,7 @@
 
 1. `OpenUrl()`、`IsConnected()`、`NetStream.Publish.Start` 分别能确认哪一步？
 2. `_result / onStatus` 怎样推进状态，事务 ID 与流 ID 怎样区分？
-3. 首个关键包怎样影响 AVC/AAC 配置及普通音频，是否等待了发布应答？
+3. 首个含 IDR 的视频包怎样影响 AVC/AAC 配置及普通音频，是否等待了发布应答？
 4. H.264、AAC 的编码字节怎样组成媒体负载，当前实现有什么格式假设？
 5. 媒体负载怎样成为 Message、Chunk 和 TCP 待发数据，哪里发生复制？
 6. 关闭时 `DeleteStream()` 是否真的发出，重新发布会重置哪些状态？
@@ -23,7 +23,7 @@ AVC 即 H.264。本讲再补客户端实际使用的发布应答、AVC/AAC 负�
 
 | 顺序 | 文件 | 本阶段看什么 |
 | --- | --- | --- |
-| 1 | [rtmp.h](../Pusher/rtmp/rtmp.h)、[RtmpPublisher.cpp](../Pusher/rtmp/RtmpPublisher.cpp) | URL、配置、OpenUrl、媒体入口与首关键包 |
+| 1 | [rtmp.h](../Pusher/rtmp/rtmp.h)、[RtmpPublisher.cpp](../Pusher/rtmp/RtmpPublisher.cpp)、[H264Paraser.cpp](../Codec/H264Paraser.cpp) | URL、配置、OpenUrl、NAL 遍历与首个 IDR |
 | 2 | [RtmpConnection.h](../Pusher/rtmp/RtmpConnection.h)、[RtmpConnection.cpp](../Pusher/rtmp/RtmpConnection.cpp) | 接收分派、AMF 命令、发布状态与发送消息 |
 | 3 | [RtmpHandshake.cpp](../Pusher/rtmp/RtmpHandshake.cpp)、[amf.cpp](../Pusher/rtmp/amf.cpp) | 复用基础，核对客户端的接入与参数 |
 | 4 | [RtmpMessage.h](../Pusher/rtmp/RtmpMessage.h)、[RtmpChunk.cpp](../Pusher/rtmp/RtmpChunk.cpp) | 字段、输入/输出块大小、分块及重组 |
@@ -56,7 +56,7 @@ AVC 即 H.264。本讲再补客户端实际使用的发布应答、AVC/AAC 负�
 | transaction ID | AMF 命令参数，关联请求与应答 | `number_` 递增产生 |
 | CodecID / SoundFormat | 媒体负载内部 | H.264 为 7，AAC 为 10 |
 
-CSID=4 不代表 Message Type ID=4。流 ID 也不是固定等于 CSID，不能用 `RtmpChunk::GetStreamId()` 的静态计数代替发布会话取得的流 ID。
+例如，AAC 消息使用 CSID 4 和 Message Type ID 8。客户端 `RtmpChunk::GetStreamId()` 返回分配给分块器实例的编号，发布时写入消息头的 `stream_id_` 则来自服务端 `createStream` 应答。
 
 后文的字节序列均按十六进制书写；事务号、长度等数值按各处说明理解。
 
@@ -143,51 +143,41 @@ publish：本实现事务号 3，消息头中的流 ID 为 7，CSID 为 3
 
 ## 4. 发布状态与首关键包是否真的限制了发送
 
-### 4.1 is_publishing_ 当前没有成为发送门槛
+### 4.1 发布成功应答打开媒体发送入口
 
-`is_publishing_` 被发布成功应答置 true，但当前媒体发送路径没有读取它。结合阶段六的启动顺序：
+`RtmpConnection::HandleOnStatus()` 收到 `NetStream.Publish.Start` 后设置原子标志 `is_publishing_`。音视频编码线程通过 `IsPublishing()` 读取它：
 
 ```text
-OpenUrl 刚发起握手就返回
-  → 管理器启动音视频编码线程
-  → IsConnected 可能已为 true
-  → 编码输出进入 PushVideoFrame / PushAudioFrame
+OpenUrl 发起握手后返回，管理器启动编码线程
+  → 等待发布应答时，编码产生的数据跳过发送
+  → 收到 NetStream.Publish.Start，is_publishing_ = true
+  → 等待首个含 IDR 的视频包
 ```
 
-这些媒体入口和 `SendVideoData / SendAudioData` 没有确认握手完成、流 ID 有效或发布已获准。因此应答较慢时，媒体可能在握手、createStream 或发布成功之前就被提交，甚至使用初始流 ID 0。
+TCP 连接成功后 `IsConnected()` 就可能为 true。两个媒体提交入口都会单独检查发布状态，等待期间生成的数据直接跳过。若第一个 IDR 恰好在应答前被跳过，发布确认后要等后续含 IDR 的视频包。
 
-这不是说每次运行都必然失败，而是当前代码没有保证“先收到发布成功，再发媒体”的顺序。
+### 4.2 首个 IDR 与音视频配置的提交顺序
 
-### 4.2 has_key_frame_ 只表示本地曾识别到关键包
-
-`RtmpPublisher::PushVideoFrame()` 首次判定为关键包时，实际顺序是：
+`RtmpPublisher::PushVideoFrame()` 检查输入能否组成有效长度的 AVC 负载，遇到首个含 IDR 的视频包时按以下顺序提交：
 
 ```text
-Publisher.has_key_frame_ = true
-  → SendVideoData(0, AVC 配置)
+SendVideoData(0, AVC 配置)
   → SendAudioData(0, AAC 配置)
-  → 封装并提交本次普通视频数据
+  → SendVideoData(当前毫秒时间戳, 本次含 IDR 的视频数据)
+  → 该调用返回 true 时，Publisher.has_key_frame_ = true
 ```
 
-标志在配置发送调用前就已置 true，既没等待发布应答，也没检查配置是否成功发送。普通 AAC 发送受 `has_key_frame_` 限制，所以视频关键包识别也会影响声音何时开始提交。
+普通 AAC 发送同时要求已发布、音频编码类型为 AAC，以及 `has_key_frame_` 为 true。两次配置发送的返回值没有被检查；发送 IDR 的 `SendVideoData()` 调用也没有报告分块或 TCP 入队结果。要确认配置和首帧实际可用，还需核对接收端的媒体分发与播放。
 
-首个关键包之前，非关键视频和普通 AAC 都跳过提交并返回 0，被跳过的数据不会补发。`PushVideoFrame()` 调用 `SendVideoData()` 后也返回 0，所以仅凭返回值无法区分本次有没有提交。
+首个 IDR 之前，不含 IDR 的有效视频包和普通 AAC 都跳过提交并返回 0，被跳过的数据不会补发。`PushVideoFrame()` 调用 `SendVideoData()` 后也返回 0，所以还需观察发送调用才能区分本次有没有提交。
 
 这里说的是 **Publisher 的成员**；`RtmpConnection` 中另有同名字段，未负责这条门槛。
 
-### 4.3 关键包检测要结合前一层的输入
+### 4.3 遍历整个 Annex B 输入来识别 IDR
 
-阶段六的管理器 `PushVideo()` 固定去掉输入前 4 字节，再交给 Publisher。Publisher 的 `IsKeyFrame()` 在选定偏移后，用 `data[startcode] & 0x1F` 取低五位作为 NAL 类型，并将类型 5 或 7 视为关键包：
+`RtmpPushManager::PushVideo()` 保留完整编码输出及其中的起始码。`RtmpPublisher::PushVideoFrame()` 用 `H264Paraser::findNal()` 逐个取出 NAL，每个 NAL 的首字节与 `0x1F` 按位与即可得到类型。只要输入中有类型 5 的 IDR 切片，当前视频负载就标为关键帧。
 
-| 传给 Publisher 的开头 | 当前检测的含义 |
-| --- | --- |
-| 直接以 `65` 或 `67` 开头 | 可按类型 5/7 判 true |
-| `00 00 01 ...` | 没正确跳过三字节起始码 |
-| `00 00 00 01 ...` | 当前错误使用偏移 3，读到 `01`；四字节分支还被前一条件覆盖 |
-
-因此不能把这段代码解释成完整的起始码解析器，也不能反过来断言所有视频都检测失败：管理器先删四字节可能掩盖一部分问题。
-
-类型 5 是 IDR 图像切片，IDR 图像可作为刷新参考图像关系的解码起点；类型 7 是 SPS 参数，并不证明输入含完整的 IDR 图像。当前只看开头，编码封装又可能拼接多个 NAL，要结合实际输入字节判断 `has_key_frame_` 为什么被设置。类型定义可对照 [FFmpeg 的 H.264 定义](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/h264.h)。
+例如，一个包以 SPS（类型 7）和 PPS（类型 8）开头，后面才是 IDR，遍历仍会识别到 IDR。只有 SPS 和 PPS 时，配置 NAL 的存在不会打开首个关键帧的发送门槛。这里检查的是 NAL 类型，IDR 图像是否可解码还要结合配置和切片数据判断。[FFmpeg 的 H.264 类型定义](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/h264.h)
 
 ## 5. AVC/AAC 配置和普通数据怎样封装
 
@@ -213,26 +203,27 @@ Publisher.has_key_frame_ = true
 
 ### 5.2 普通 AVC：每个 NAL 都需要自己的长度
 
-Publisher 当前写入的是：
+Publisher 逐个把 Annex B 起始码换成四字节大端长度，输出顺序与输入一致。每项的长度只计自己的 NAL 字节，包含 NAL 头：
 
 ```text
-17 或 27 | 01 | 00 00 00 | 四字节整个输入 size | 整个输入
+17 或 27 | 01 | 00 00 00 | 长度 1（4 字节） | NAL 1 | 长度 2（4 字节） | NAL 2 | …
 ```
 
-`17 / 27` 分别是当前检测结果下的关键/非关键标记；`01` 表示 AVC NALU 数据。CompositionTime 是 `PTS - DTS`，需先统一时间基，按毫秒写入有符号 24 位字段；当前固定写 0，没有从编码 Packet 计算。可对照 [FFmpeg 的 FLV 封装实现](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavformat/flvenc.c)。
+`17` 表示输入含 IDR，`27` 表示未识别到 IDR，第二字节 `01` 表示 AVC NALU 数据。CompositionTime 是 `PTS - DTS`，统一时间基后以毫秒写入有符号 24 位字段，当前固定写 0。[FFmpeg 的 FLV 封装实现](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavformat/flvenc.c)
 
-若输入确实是一个**没有起始码的 NAL**，可以用以下纯结构例子核对：
+用一段混合四字节和三字节起始码的输入核对：
 
 ```text
-假定 NAL 共 6 字节：65 11 22 33 44 55
+Annex B 输入：
+00 00 00 01 | 09 F0 | 00 00 01 | 65 11 22 33 44 55
+              类型 9              类型 5（IDR）
 
 媒体负载：
-17 01 00 00 00 | 00 00 00 06 | 65 11 22 33 44 55
-前缀 5 字节    | NAL 长度 4 字节 | NAL 6 字节
-总长 = 15 字节
+17 01 00 00 00 | 00 00 00 02 | 09 F0 | 00 00 00 06 | 65 11 22 33 44 55
+总长 = 5 + (4 + 2) + (4 + 6) = 21 字节
 ```
 
-NAL 内容仅用于字段计数，不是可解码测试向量。输入若含多个 NAL，应为“长度1 + NAL1 + 长度2 + NAL2……”；把多个 NAL 连同内部起始码一起包成一个总长度，不能完成这种转换。当前管理器固定去掉前四字节，也不会自动替其余 NAL 分别生成长度。
+示例只用于核对字段和字节数。当前输入接口接受 Annex B 数据。找不到有效 NAL，或封装后的完整负载超过 RTMP 的 24 位消息长度上限 `0xFFFFFF` 时，函数返回错误。
 
 ### 5.3 AAC 配置的字节与消息类型要同时看
 
@@ -250,7 +241,7 @@ AF | 01 | raw AAC
 
 这里 `AF` 的高四位表示 AAC，第二字节区分配置与普通数据；实际采样率和声道配置要看 AudioSpecificConfig，不能单凭 `AF` 推断为固定采样率或双声道。当前路径没有给普通 AAC 另加 ADTS 头。
 
-确定的实现差异在**外层消息类型**：
+配置与普通媒体都按所属的媒体类型发送：
 
 | 提交内容 | 当前调用 | 最终 Message Type ID |
 | --- | --- | --- |
@@ -265,7 +256,7 @@ AF | 01 | raw AAC
 
 两个配置发送调用都传时间戳 0。普通音视频从 `Timestamp::Elapsed()` 取得毫秒数，计时起点是 Publisher 构造，不是发布成功或首帧时刻；当前 Publisher 没有调用 Reset。
 
-按传统 AVC 封装约定，视频消息时间戳对应解码时刻 DTS，呈现时刻等于该时间戳加 CompositionTime。当前代码直接使用运行时长并把偏移固定为 0，没有从编码 Packet 的 PTS/DTS 建立这套映射。阶段六的视频 PTS 问题与这里的发布时钟仍需分别追踪；封装实现可对照第 5.2 节的 FFmpeg 源码。
+按传统 AVC 封装约定，视频消息时间戳对应解码时刻 DTS，呈现时刻等于该时间戳加 CompositionTime。当前使用运行时长并把偏移固定为 0，阶段六的视频编码 PTS 与这里的发布时钟分别计算。封装实现可对照第 5.2 节的 FFmpeg 源码。
 
 ## 6. 从 Message 到 Chunk：复用样例，核对客户端
 
@@ -306,18 +297,17 @@ CSID | 时间      | 长度300    | 类型20 | 流ID1，小端
 
 `CreateChunk(RtmpMessage&)` 会边复制边减 `lenght`，结束时变为 0。断点应在调用前看消息原长度，调用后看返回的 Chunk 总字节数；不能将调用后的 0 解释为消息原本没有内容。
 
-`CreateChunk()` 在写入前检查完整编码长度。首块有 Basic Header 和 11 字节 Message Header，每个续块仍有 Basic Header。若本次编码携带扩展时间戳，每块再计 4 字节。上面的样例传入 314 字节容量时返回 314，传入 313 字节时返回 `-1`，输出缓冲和 `lenght` 保持原值。`SendRtmpChunks()` 仅在编码结果为正时调用 TCP `Send()`，没有把编码结果返回给上层媒体函数。
+`CreateChunk()` 在写入前检查块大小、CSID、消息长度和输出容量。首块有 Basic Header 和 11 字节 Message Header，每个续块仍有 Basic Header。若本次编码携带扩展时间戳，每块再计 4 字节。上面的样例传入 314 字节容量时返回 314，传入 313 字节时返回 `-1`，输出缓冲和 `lenght` 保持原值。`SendRtmpChunks()` 仅在编码结果为正时调用 TCP `Send()`，没有把编码结果返回给上层媒体函数。
 
-扩展时间戳还有当前字段差异：
+出站编码先取 `_timestamp` 的低 32 位。该值达到 `0xFFFFFF` 时，24 位时间字段写入标记 `FF FF FF`，扩展字段写入实际的 32 位值。例如：
 
 ```text
 媒体发送设置 _timestamp = 0x01000000
   → 24 位时间写 FF FF FF
-  → CreateChunk 实际写 extend_timestamp
-  → 该字段未同步填写时，仍可能写出 00 00 00 00
+  → 首块及各续块的扩展字段写 01 00 00 00
 ```
 
-这个算例足以定位问题，不需要等运行时长自然跨过边界。扩展 CSID 与头部继承等通用解析边界复用 ENET 阶段八，避免在本讲重复展开协议解析器。
+用这个固定算例核对跨过 24 位时间边界时发送的字节。扩展 CSID 与头部继承复用 ENET 阶段八。
 
 ## 7. 缓冲、复制和线程在哪里交接
 
@@ -326,8 +316,8 @@ CSID | 时间      | 长度300    | 类型20 | 流ID1，小端
 当前主要发送链：
 
 ```text
-编码输出
-  → Manager::Push* 复制到临时数组
+视频输出 → PushVideo 直接传完整 Annex B 数据     ┐
+音频输出 → PushAudio 复制到临时数组              ┘
   → Publisher 复制编码字节，组成媒体 payload
   → RtmpMessage 共享持有 payload
   → CreateChunk 复制到独立 Chunk 数组
@@ -361,7 +351,7 @@ AVC 与 AAC 配置的负载都用 `new char[]` 分配，并为 `shared_ptr<char>
 Publisher::Close
   → DisConnect
   → TcpConnection::Close 先设 is_closed_=true
-  → 关闭回调 OnClose
+  → 关闭回调 OnClose 清除 is_publishing_
   → DeleteStream 组包并设 START_DELETE_STREAM
   → SendInvokeMsg 因 IsClosed() 返回 false
 ```
@@ -372,14 +362,14 @@ Publisher::Close
 
 ### 8.2 分清重用 Publisher 与主流程新建对象
 
-`Publisher::Close()` 在连接存在分支重置其 `has_key_frame_`。直接重用同一个 Publisher 调 `OpenUrl()` 时，替换连接分支没有统一重置这个标志或计时器，不能将它理解为全新发布会话。
+`Publisher::Close()` 在连接存在时清除 `has_key_frame_`。重用同一个 Publisher 调 `OpenUrl()` 时，建立新连接后也会清除该标志。新连接的发布状态从 false 开始，仍须等 `NetStream.Publish.Start` 和首个含 IDR 的视频包。重用 Publisher 会沿用它原来的计时起点。
 
-主 `RtmpPushManager::Init()` 则每次创建新 Publisher，属于另一条对象路径。完整的停止编码、断开网络、释放对象与重开顺序，在阶段九统一检查。
+主流程中的 `RtmpPushManager::Init()` 每次创建新 Publisher，所以也会建立新的计时起点。编码线程的停止和重开顺序见阶段九。
 
 ## 9. 学习步骤：状态、媒体与分块推演
 
 1. 先复用 ENET 阶段八的共同基础与离线结果，再沿 `OnRead → HandleInvoke → HandleResult / HandleOnStatus` 追一遍状态，使用“事务号 1、2、3，流 ID 7”算例区分编号。
-2. 沿首关键包分支核对 AVC/AAC 配置的字节、Message Type ID 和时间戳；再用第 5.2 节的 6 字节 NAL 算出 15 字节媒体负载。
+2. 沿首次识别到 IDR 的分支核对 AVC/AAC 配置的字节、Message Type ID 和时间戳，再用第 5.2 节的两个 NAL 算出 21 字节媒体负载。
 3. 对照共同分块样例与客户端 `CreateChunk`，确认 128 和 60000 两种 out 配置下的分块数量，以及调用前后的长度含义。
 
 已有可用连接与调试条件时，任选一个观察点：发布应答进入 `HandleOnStatus` 时查看 code 与状态；或在 `SendVideoData / SendAudioData` 看消息类型，再跟到 `CreateChunk`。没有运行条件时完成上述静态推演即可，不要求为本阶段另搭服务、重写协议组件或制造所有失败。

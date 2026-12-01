@@ -1,5 +1,6 @@
 ﻿#ifndef RTMPCONNECTION
 #define RTMPCONNECTION
+#include <atomic>
 #include "TcpConnection.h"
 #include "amf.h"
 #include "rtmp.h"
@@ -38,6 +39,10 @@ public:
 
     bool HandleResult(RtmpMessage& rtmp_msg);
     bool HandleOnStatus(RtmpMessage& rtmp_msg);
+    bool IsPublishing() const noexcept
+    {
+        return this->is_publishing_;
+    }
     void SetChunkSize();
 
     bool SendInvokeMsg(uint32_t csid, std::shared_ptr<char> playload, uint32_t playload_size);
@@ -59,7 +64,7 @@ private:
     uint32_t avc_sequence_header_size_ = 0;
     uint32_t aac_sequence_header_size_ = 0;
 
-    bool is_publishing_ = false;
+    std::atomic_bool is_publishing_{false};
     bool has_key_frame_ = false;
 
     ConnectionState state_;
