@@ -353,7 +353,7 @@ Peek()     = 可读区起点
 尚未标记关闭
   → is_closed_ = true
   → 请求调度器移除 Channel
-  → 调用 closeCb_
+  → 如果设置过 closeCb_，调用它
   → 如果设置过 disconnectCb_，再调用它
 ```
 
@@ -386,7 +386,7 @@ Channel 中的回调 ──捕获裸 this──> TcpConnection
 
 本轮 `event_list` 可能已持有 Channel。即使关闭后已从 `channels_` 移除，仍要核对已取出的回调何时结束，因为其捕获的裸 `this` 不会延长连接对象的寿命。
 
-`TcpSocket` 的析构函数当前为空。局部封装对象结束，不会自动关闭它保存的句柄；成功路径把句柄交给连接对象使用，但没有明确的所有权转移接口，失败路径也要按实际代码确认清理。
+`TcpSocket` 的析构函数当前为空。`RemoteManager::Init()` 和 `AVPlayer::Connect()` 在 `Connect()` 失败时显式调用局部 `TcpSocket` 的 `Close()`，成功时则将句柄交给连接对象使用。局部封装对象销毁时不会自动关闭该句柄。
 
 `shutdown(SD_SEND)` 只关闭发送方向，后续仍需 `closesocket` 释放句柄。当前 `TcpSocket::ShutdownWrite()` 调用 shutdown 后就把成员设为 -1，不能把这种赋值当作资源已释放。该方法未见业务调用，本阶段只用于辨认关闭概念。见 [shutdown](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-shutdown)、[closesocket](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-closesocket)。
 

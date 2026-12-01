@@ -306,7 +306,7 @@ CSID | 时间      | 长度300    | 类型20 | 流ID1，小端
 
 `CreateChunk(RtmpMessage&)` 会边复制边减 `lenght`，结束时变为 0。断点应在调用前看消息原长度，调用后看返回的 Chunk 总字节数；不能将调用后的 0 解释为消息原本没有内容。
 
-`CreateChunk()` 在写入前检查完整编码长度。首块有 Basic Header 和 11 字节 Message Header，每个续块仍有 Basic Header。若本次编码携带扩展时间戳，每块再计 4 字节。上面的样例传入 314 字节容量时返回 314，传入 313 字节时返回 `-1`，输出缓冲和 `lenght` 保持原值。
+`CreateChunk()` 在写入前检查完整编码长度。首块有 Basic Header 和 11 字节 Message Header，每个续块仍有 Basic Header。若本次编码携带扩展时间戳，每块再计 4 字节。上面的样例传入 314 字节容量时返回 314，传入 313 字节时返回 `-1`，输出缓冲和 `lenght` 保持原值。`SendRtmpChunks()` 仅在编码结果为正时调用 TCP `Send()`，没有把编码结果返回给上层媒体函数。
 
 扩展时间戳还有当前字段差异：
 
