@@ -29,7 +29,7 @@ AVC 即 H.264。本讲再补客户端实际使用的发布应答、AVC/AAC 负�
 | 4 | [RtmpMessage.h](../Pusher/rtmp/RtmpMessage.h)、[RtmpChunk.cpp](../Pusher/rtmp/RtmpChunk.cpp) | 字段、输入/输出块大小、分块及重组 |
 | 5 | [RtmpPushManager.cpp](../Pusher/RtmpPushManager.cpp)、[TcpConnection.cpp](../Net/TcpConnection.cpp) | 编码提交、复制、执行线程和关闭交界 |
 
-`CretaeStream / lenght / playload` 等名称沿用源码拼写。
+`CretaeStream / playload` 等名称沿用源码拼写。
 
 ## 2. 先分清地址、编号与连接成功的层次
 
@@ -270,7 +270,13 @@ AF | 01 | raw AAC
 
 ### 6.2 CreateChunk 使用哪些字段
 
-`SendVideoData / SendAudioData` 设置 `type_id、_timestamp、stream_id、playload、lenght`；`SendInvokeMsg` 则设置命令类型，并使用默认的零时间戳。
+`SendVideoData()` 和 `SendAudioData()` 设置消息类型、流 ID、时间戳、负载和长度。`SendInvokeMsg()` 设置命令类型，使用默认的零时间戳。
+
+| `RtmpMessage` 字段 | 作用 |
+| --- | --- |
+| `_timestamp` | 完整消息的毫秒时间戳。接收端重组完成时得到该值，出站分块按它编码时间字段 |
+| `index` | 接收端已经重组的负载字节数，也是下一块负载写入 `playload` 的偏移 |
+| `playload` | 由 `std::shared_ptr<char>` 共享持有的消息负载。复制消息时共享字节数组 |
 
 `CreateChunk()` 当前为每条消息建立 fmt0 首块，后续块用 fmt3。24 位时间、消息长度和扩展时间戳使用大端，fmt0 中 Message Stream ID 使用小端；这是必须保留的字节序区别。
 
@@ -295,9 +301,9 @@ CSID | 时间      | 长度300    | 类型20 | 流ID1，小端
 
 ### 6.4 调用副作用和扩展时间戳
 
-`CreateChunk(RtmpMessage&)` 会边复制边减 `lenght`，结束时变为 0。断点应在调用前看消息原长度，调用后看返回的 Chunk 总字节数；不能将调用后的 0 解释为消息原本没有内容。
+`CreateChunk(RtmpMessage&)` 会边复制边减 `length`，结束时变为 0。断点应在调用前看消息原长度，调用后看返回的 Chunk 总字节数；不能将调用后的 0 解释为消息原本没有内容。
 
-`CreateChunk()` 在写入前检查块大小、CSID、消息长度和输出容量。首块有 Basic Header 和 11 字节 Message Header，每个续块仍有 Basic Header。若本次编码携带扩展时间戳，每块再计 4 字节。上面的样例传入 314 字节容量时返回 314，传入 313 字节时返回 `-1`，输出缓冲和 `lenght` 保持原值。`SendRtmpChunks()` 仅在编码结果为正时调用 TCP `Send()`，没有把编码结果返回给上层媒体函数。
+`CreateChunk()` 在写入前检查块大小、CSID、消息长度和输出容量。首块有 Basic Header 和 11 字节 Message Header，每个续块仍有 Basic Header。若本次编码携带扩展时间戳，每块再计 4 字节。上面的样例传入 314 字节容量时返回 314，传入 313 字节时返回 `-1`，输出缓冲和 `length` 保持原值。`SendRtmpChunks()` 仅在编码结果为正时调用 TCP `Send()`，没有把编码结果返回给上层媒体函数。
 
 出站编码先取 `_timestamp` 的低 32 位。该值达到 `0xFFFFFF` 时，24 位时间字段写入标记 `FF FF FF`，扩展字段写入实际的 32 位值。例如：
 

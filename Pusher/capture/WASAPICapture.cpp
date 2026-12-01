@@ -202,27 +202,27 @@ int WASAPICapture::adjustFormatTo16Bits(WAVEFORMATEX* pwfx)
 int WASAPICapture::capture()
 {
     HRESULT hr = S_OK;
-    uint32_t packetLenght = 0;
+    uint32_t packetLength = 0;
     uint32_t numFrameAvailabel = 0;
     BYTE* pData;
     DWORD flags;
 
     //获取下一个包大小
-    hr = m_audioCaptureClient->GetNextPacketSize(&packetLenght);
+    hr = m_audioCaptureClient->GetNextPacketSize(&packetLength);
     if (FAILED(hr))
     {
         qDebug() << "GetNextPacketSize failed";
         return -1;
     }
 
-    if (packetLenght == 0)  //没有数据
+    if (packetLength == 0)  //没有数据
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         return 0;
     }
     //有数据
 
-    while (packetLenght > 0)
+    while (packetLength > 0)
     {
         hr = m_audioCaptureClient->GetBuffer(&pData, &numFrameAvailabel, &flags, NULL, NULL);
         if (FAILED(hr))
@@ -262,7 +262,7 @@ int WASAPICapture::capture()
         }
 
         //获取下一个包的大小；
-        hr = m_audioCaptureClient->GetNextPacketSize(&packetLenght);
+        hr = m_audioCaptureClient->GetNextPacketSize(&packetLength);
         if (FAILED(hr))
         {
             qDebug() << "GetNextPacketSize failed";

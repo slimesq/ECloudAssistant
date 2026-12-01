@@ -73,7 +73,7 @@ int RtmpPublisher::SetMediaInfo(MediaInfo media_info)
             //sps nums;
             data[index++] = 0xE1;
 
-            //spa data lenght;
+            //spa data length;
             data[index++] = media_info_.sps_size >> 8;
             data[index++] = media_info_.sps_size & 0xff;
 
@@ -84,7 +84,7 @@ int RtmpPublisher::SetMediaInfo(MediaInfo media_info)
 
             //pps
             data[index++] = 0x01;
-            //pps lenght
+            //pps length
             data[index++] = media_info_.pps_size >> 8;
             data[index++] = media_info_.pps_size & 0xff;
 
