@@ -19,7 +19,8 @@ int BufferReader::Read(int fd)
         uint32_t bufferReadSize = buffer_.size();
         if (bufferReadSize > MAX_BUFFER_SIZE)
         {
-            return 0;
+            WSASetLastError(WSAENOBUFS);
+            return SOCKET_ERROR;
         }
         buffer_.resize(bufferReadSize + MAX_BYTES_PER_READ);
     }

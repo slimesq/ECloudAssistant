@@ -20,7 +20,7 @@ public:
 
 public:
     virtual void Repaint(AVFramePtr frame);
-    void GetPosRation(MouseMove_Body& body);
+    bool GetPosRation(MouseMove_Body& body);
 
 protected:
     virtual void showEvent(QShowEvent* event);

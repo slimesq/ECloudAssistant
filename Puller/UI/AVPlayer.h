@@ -1,5 +1,6 @@
 ﻿#ifndef AVPLAYER_H
 #define AVPLAYER_H
+#include <atomic>
 #include "OpenGLRender.h"
 #include "AudioRender.h"
 #include "AVDEMuxer.h"
@@ -34,9 +35,9 @@ private:
     bool HandleStartStream(QString const& streamAddr);
 
 private:
-    bool stop_ = false;
+    std::atomic_bool stop_{false};
     EventLoop* loop_;
-    AVContext* avContext_ = nullptr;
+    std::unique_ptr<AVContext> avContext_;
     std::shared_ptr<SigConnection> sig_conn_;
     std::unique_ptr<AVDEMuxer> avDEMuxer_ = nullptr;
     std::unique_ptr<std::thread> audioThread_ = nullptr;

@@ -31,9 +31,9 @@ AVPlayer::AVPlayer(EventLoop* loop, QWidget* parent) : OpenGLRender(parent), loo
 void AVPlayer::Init()
 {
     //准备一个音频上下文
-    avContext_ = new AVContext();
+    this->avContext_ = std::make_unique<AVContext>();
     //创建这个解封装器
-    avDEMuxer_.reset(new AVDEMuxer(avContext_));
+    this->avDEMuxer_.reset(new AVDEMuxer{this->avContext_.get()});
     //初始化这个音频播放器
     this->InitAudio(2, 44100, 16);
     //绑定信号与槽 去播放视频
@@ -43,23 +43,20 @@ void AVPlayer::Init()
 void AVPlayer::Close()
 {
     stop_ = true;
-    if (audioThread_->joinable())
+    if (this->audioThread_ && this->audioThread_->joinable())
     {
         audioThread_->join();
         audioThread_.reset();
         audioThread_ = nullptr;
     }
-    if (videoThread_->joinable())
+    if (this->videoThread_ && this->videoThread_->joinable())
     {
         videoThread_->join();
         videoThread_.reset();
         videoThread_ = nullptr;
     }
-    if (avDEMuxer_)
-    {
-        avDEMuxer_.reset();
-        avDEMuxer_ = nullptr;
-    }
+    this->avDEMuxer_.reset();
+    this->avContext_.reset();
 }
 
 bool AVPlayer::Connect(QString ip, uint16_t port, QString code)
@@ -68,6 +65,7 @@ bool AVPlayer::Connect(QString ip, uint16_t port, QString code)
     tcp_socket.Create();
     if (!tcp_socket.Connect(ip.toStdString(), port))
     {
+        tcp_socket.Close();
         qDebug() << "连接信令服务器失败";
         return false;
     }
@@ -125,37 +123,33 @@ void AVPlayer::resizeEvent(QResizeEvent* event)
 
 void AVPlayer::wheelEvent(QWheelEvent* event)
 {
-    if (!sig_conn_->IsClosed())
+    auto const pixelDelta{event->pixelDelta()};
+    auto const verticalDelta{pixelDelta.isNull() ? event->angleDelta().y() : pixelDelta.y()};
+    if (verticalDelta != 0 && this->sig_conn_ && !this->sig_conn_->IsClosed())
     {
-        //准备一个事件
-        Wheel_Body body;
-        //获取这个滚轮值
-        body.wheel = event->Wheel;
-        QPoint pixeDelta = event->pixelDelta();
-        QPoint angleDelta = event->angleDelta();
-        body.wheel =
-            (!pixeDelta.isNull() ? (pixeDelta.y() > 0 ? 1 : -1) : (angleDelta.y() > 0 ? 1 : -1));
-        //发送这个数据包
-        sig_conn_->Send((char const*)&body, body.len);
+        Wheel_Body body{};
+        body.wheel = verticalDelta > 0 ? 1 : -1;
+        this->sig_conn_->Send(reinterpret_cast<char const*>(&body), body.len);
     }
     QWidget::wheelEvent(event);
 }
 
 void AVPlayer::mouseMoveEvent(QMouseEvent* event)
 {
-    if (!sig_conn_->IsClosed())
+    if (this->sig_conn_ && !this->sig_conn_->IsClosed())
     {
         MouseMove_Body body;
-        //获取这个x,y比值，后面实现
-        this->GetPosRation(body);
-        sig_conn_->Send((char const*)&body, body.len);
+        if (this->GetPosRation(body))
+        {
+            this->sig_conn_->Send(reinterpret_cast<char const*>(&body), body.len);
+        }
     }
     QWidget::mouseMoveEvent(event);
 }
 
 void AVPlayer::mousePressEvent(QMouseEvent* event)
 {
-    if (!sig_conn_->IsClosed())
+    if (this->sig_conn_ && !this->sig_conn_->IsClosed())
     {
         Mouse_Body body;
         body.type = MouseKeyType::PRESS;
@@ -168,7 +162,7 @@ void AVPlayer::mousePressEvent(QMouseEvent* event)
 
 void AVPlayer::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (!sig_conn_->IsClosed())
+    if (this->sig_conn_ && !this->sig_conn_->IsClosed())
     {
         Mouse_Body body;
         body.type = MouseKeyType::RELEASE;
@@ -181,11 +175,12 @@ void AVPlayer::mouseReleaseEvent(QMouseEvent* event)
 
 void AVPlayer::keyPressEvent(QKeyEvent* event)
 {
-    if (!sig_conn_->IsClosed())
+    auto const virtualKey{event->nativeVirtualKey()};
+    if (virtualKey > 0 && virtualKey <= 0xfe && this->sig_conn_ && !this->sig_conn_->IsClosed())
     {
         Key_Body body;
         body.type = MouseKeyType::PRESS;
-        body.key = event->key();
+        body.key = static_cast<uint16_t>(virtualKey);
         //发送
         sig_conn_->Send((char const*)&body, body.len);
     }
@@ -194,11 +189,12 @@ void AVPlayer::keyPressEvent(QKeyEvent* event)
 
 void AVPlayer::keyReleaseEvent(QKeyEvent* event)
 {
-    if (!sig_conn_->IsClosed())
+    auto const virtualKey{event->nativeVirtualKey()};
+    if (virtualKey > 0 && virtualKey <= 0xfe && this->sig_conn_ && !this->sig_conn_->IsClosed())
     {
         Key_Body body;
-        body.key = MouseKeyType::RELEASE;
-        body.key = event->key();
+        body.type = MouseKeyType::RELEASE;
+        body.key = static_cast<uint16_t>(virtualKey);
         //发送
         sig_conn_->Send((char const*)&body, body.len);
     }

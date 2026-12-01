@@ -20,6 +20,7 @@ void RemoteManager::Init(QString const& sigIp, uint16_t port, QString const& cod
     tcp_socket.Create();
     if (!tcp_socket.Connect(sigIp.toStdString(), port))
     {
+        tcp_socket.Close();
         qDebug() << "连接信令服务器失败";
         return;
     }
@@ -62,7 +63,7 @@ bool RemoteManager::HandleStartStream(QString const& streamAddr)
 
 void RemoteManager::Close()
 {
-    if (sig_conn_->isPusher())
+    if (this->sig_conn_ && this->sig_conn_->isPusher())
     {
         //停止推流
         RtmpPushManager::Close();

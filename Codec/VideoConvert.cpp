@@ -75,18 +75,18 @@ qint32 VideoConverter::Convert(AVFramePtr in_frame, AVFramePtr& out_frame)
     }
 
     //开始转换
-    uint32_t height_slice = sws_scale(swsContext_,
-                                      in_frame->data,
-                                      in_frame->linesize,
-                                      0,
-                                      in_frame->height,
-                                      out_frame->data,
-                                      out_frame->linesize);
-    if (height_slice < 0)
+    int const heightSlice{sws_scale(this->swsContext_,
+                                    in_frame->data,
+                                    in_frame->linesize,
+                                    0,
+                                    in_frame->height,
+                                    out_frame->data,
+                                    out_frame->linesize)};
+    if (heightSlice < 0)
     {
         return -1;
     }
-    return height_slice;
+    return heightSlice;
 }
 
 VideoConverter::~VideoConverter()

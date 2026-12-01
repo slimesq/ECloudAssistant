@@ -2,6 +2,7 @@
 #include <QVBoxLayout>
 #include "StyleLoader.h"
 #include <QDateTime>
+#include <cstring>
 
 uint64_t GetTimeStamp()
 {
@@ -69,28 +70,71 @@ LoginWgt::LoginWgt(QWidget* parent) : QWidget{parent}
 
 void LoginWgt::ReadData()
 {
-    QByteArray buf = socket_->readAll();
-    if (!buf.isEmpty())
+    this->m_receiveBuffer.append(this->socket_->readAll());
+    const auto consume = [this](auto& _packet) {
+        std::memcpy(&_packet, this->m_receiveBuffer.constData(), sizeof(_packet));
+        this->m_receiveBuffer.remove(0, static_cast<int>(sizeof(_packet)));
+    };
+    while (this->m_receiveBuffer.size() >= static_cast<int>(sizeof(packet_head)))
     {
-        HandleMessage((packet_head*)buf.data());
-    }
-}
+        packet_head head{};
+        std::memcpy(&head, this->m_receiveBuffer.constData(), sizeof(head));
 
-void LoginWgt::HandleMessage(packet_head const* data)
-{
-    switch (data->cmd)
-    {
-        case Login:
-            HandleLogin((LoginResult*)data);
-            break;
-        case Register:
-            HandleRegister((RegisterResult*)data);
-            break;
-        case ERROR_:
-            HandleError((packet_head*)data);
-            break;
-        default:
-            break;
+        std::size_t expectedSize{};
+        if (head.cmd == Login)
+        {
+            expectedSize = this->is_login_ ? sizeof(LoginResult) : sizeof(LoginReply);
+        }
+        else if (head.cmd == Register && this->is_login_)
+        {
+            expectedSize = sizeof(RegisterResult);
+        }
+        else if (head.cmd == ERROR_ && !this->is_login_)
+        {
+            expectedSize = sizeof(LoginReply);
+        }
+
+        if (expectedSize == 0 || head.len != expectedSize)
+        {
+            qDebug() << "登录响应包头不匹配" << head.cmd << head.len;
+            this->m_receiveBuffer.clear();
+            this->is_connect_ = false;
+            this->is_login_ = false;
+            this->socket_->abort();
+            return;
+        }
+        if (this->m_receiveBuffer.size() < head.len)
+        {
+            return;
+        }
+
+        if (head.cmd == Login)
+        {
+            if (!this->is_login_)
+            {
+                LoginReply reply{};
+                consume(reply);
+                reply.ip.back() = '\0';
+                this->HandleLoadLogin(&reply);
+                return;
+            }
+
+            LoginResult reply{};
+            consume(reply);
+            reply.ctrSvrIp.back() = '\0';
+            this->HandleLogin(&reply);
+        }
+        else if (head.cmd == Register)
+        {
+            RegisterResult reply{};
+            consume(reply);
+            this->HandleRegister(&reply);
+        }
+        else
+        {
+            this->m_receiveBuffer.remove(0, head.len);
+            this->HandleError(&head);
+        }
     }
 }
 
@@ -100,20 +144,12 @@ void LoginWgt::HandleRegister(RegisterResult* data)
 
 void LoginWgt::HandleLogin(LoginResult* data)
 {
-    //登录有两个回应 一个是负载返回登录结果/返回一个登陆服务器ip，port,在是一个登陆服务器，返回信令服务器ip,POrt
-    if (is_login_)  //这是登陆服务器返回 返回信令服务器IP port
+    if (data->resultCode == S_OK_)  //登录成功，获取信令服务器 IP 和端口
     {
-        if (data->resultCode == S_OK_)  //登录成功，获取信令服务器ip,port
-        {
-            std::string sigserver = data->GetIp();
-            qDebug() << "login succeful " << "sigIp: " << sigserver.c_str()
-                     << "port: " << data->port;
-            emit sig_logined(data->GetIp(), data->port);
-        }
-    }
-    else  //这是负载均衡返回的登陆服务器IP port 去登陆
-    {
-        HandleLoadLogin((LoginReply*)data);
+        const auto sigServer{data->GetIp()};
+        qDebug() << "login succeful " << "sigIp: " << sigServer.c_str()
+                 << "port: " << data->port;
+        emit this->sig_logined(sigServer, data->port);
     }
 }
 
@@ -129,10 +165,10 @@ void LoginWgt::HandleLoadLogin(LoginReply* data)
     port_ = data->port;
     qDebug() << "login ip: " << ip_ << "port: " << port_;
 
-    //获取到登陆服务器
-    //断开负载连接登录服务
-    socket_->disconnectFromHost();
-    is_connect_ = false;
+    //先结束负载连接，并丢弃该连接尚未处理的字节
+    this->m_receiveBuffer.clear();
+    this->is_connect_ = false;
+    this->socket_->abort();
 
     socket_->connectToHost(ip_, port_);
     if (socket_->waitForConnected(1000))

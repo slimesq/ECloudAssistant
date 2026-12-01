@@ -114,7 +114,7 @@ void AAC_Decoder::run()
             {
                 //处理帧
                 //须要重采样
-                if (audioResampler_->Convert(pFrame, outframe))
+                if (this->audioResampler_->Convert(pFrame, outframe) > 0)
                 {
                     //重采样成功
                     if (outframe)

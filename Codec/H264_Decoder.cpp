@@ -98,13 +98,13 @@ void H264_Decoder::run()
         {
             //开始接收frame
             ret = avcodec_receive_frame(codecCtx_, yuv_frame_.get());
-            if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
+            if (ret < 0)
             {
                 break;
             }
             //转换视频帧
             AVFramePtr outFrame = nullptr;
-            if (videoConver_->Convert(yuv_frame_, outFrame))
+            if (this->videoConver_->Convert(this->yuv_frame_, outFrame) > 0)
             {
                 if (outFrame)
                 {

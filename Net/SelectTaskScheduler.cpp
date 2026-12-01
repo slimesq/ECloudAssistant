@@ -53,7 +53,7 @@ void SelectTaskScheduler::UpdateChannel(ChannelPtr channel)
     }
 }
 
-void SelectTaskScheduler::RemoveChannel(ChannelPtr& channel)
+void SelectTaskScheduler::RmoveChannel(ChannelPtr& channel)
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -112,7 +112,7 @@ bool SelectTaskScheduler::HandleEvent()
                 FD_SET(fd, &fd_write);
             }
 
-            if (is_fd_read_reset_)
+            if (is_fd_exp_reset_)
             {
                 FD_SET(fd, &fd_exp);
                 //更新最大的fd

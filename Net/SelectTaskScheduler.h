@@ -12,7 +12,7 @@ public:
     virtual ~SelectTaskScheduler();
 
     void UpdateChannel(ChannelPtr channel);
-    void RemoveChannel(ChannelPtr& channel);
+    void RmoveChannel(ChannelPtr& channel) override;
     bool HandleEvent();
 
 private:

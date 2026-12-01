@@ -89,7 +89,7 @@ RtmpPublisher::OpenUrl
 
 本地握手刚完成时，`RtmpConnection::OnRead()` 提交 C2。若缓冲区还有剩余字节，就调用 `HandleChunk()` 解析；随后调用 `SetChunkSize()` 和 `Connect()`。即使 `HandleChunk()` 返回 false，当前代码仍执行这两个调用，之后才把失败结果返回给外层。后续收包直接进入 Chunk 解析。
 
-`HandleChunk()` 还要区分两个条件：`Parse()` 返回正数表示本次消费推进，`IsCompleted()` 才表示得到完整 Message。返回 0 时退出本轮，保留已有数据等待后续输入，不是阶段五信令半包处理中原地反复解析的写法。
+`HandleChunk()` 还要区分两个条件：`Parse()` 返回正数表示本次消费推进，`IsCompleted()` 才表示得到完整 Message。返回 0 时退出本轮，保留已有数据等待后续输入。阶段五的信令解析也会在缓冲区没有消费进展时结束本轮。
 
 ### 3.2 当前发出了哪些 AMF 参数
 
@@ -165,13 +165,13 @@ OpenUrl 刚发起握手就返回
 ```text
 Publisher.has_key_frame_ = true
   → SendVideoData(0, AVC 配置)
-  → SendVideoData(0, AAC 配置)    // 当前源码也走视频入口
+  → SendAudioData(0, AAC 配置)
   → 封装并提交本次普通视频数据
 ```
 
 标志在配置发送调用前就已置 true，既没等待发布应答，也没检查配置是否成功发送。普通 AAC 发送受 `has_key_frame_` 限制，所以视频关键包识别也会影响声音何时开始提交。
 
-首个关键包之前，非关键视频直接返回 0，普通 AAC 也跳过提交并返回 0。这些数据没有缓存等待补发；这里的 0 不能解释为已经提交媒体。
+首个关键包之前，非关键视频和普通 AAC 都跳过提交并返回 0，被跳过的数据不会补发。`PushVideoFrame()` 调用 `SendVideoData()` 后也返回 0，所以仅凭返回值无法区分本次有没有提交。
 
 这里说的是 **Publisher 的成员**；`RtmpConnection` 中另有同名字段，未负责这条门槛。
 
@@ -255,11 +255,11 @@ AF | 01 | raw AAC
 | 提交内容 | 当前调用 | 最终 Message Type ID |
 | --- | --- | --- |
 | AVC 配置 | SendVideoData | 9，视频 |
-| AAC 配置 | SendVideoData | **9，视频；应走音频类型 8** |
+| AAC 配置 | SendAudioData | 8，音频 |
 | 普通 AVC | SendVideoData | 9，视频 |
 | 普通 AAC | SendAudioData | 8，音频 |
 
-因此 AAC 配置的内部字节以 `AF 00` 开头，也不能抵消外层 type_id 错误。接收方按消息类型分派，不会仅凭变量名把它送进正常音频配置处理路径。
+服务端先按 Message Type ID 8 分派到 `HandleAudio()`，再按负载里的 SoundFormat 和 AACPacketType 区分配置与普通 AAC 数据。抓包时可以把外层的类型 8 与负载开头的 `AF 00`、`AF 01` 一起核对。
 
 ### 5.4 时间戳和配置零时刻
 
@@ -306,7 +306,7 @@ CSID | 时间      | 长度300    | 类型20 | 流ID1，小端
 
 `CreateChunk(RtmpMessage&)` 会边复制边减 `lenght`，结束时变为 0。断点应在调用前看消息原长度，调用后看返回的 Chunk 总字节数；不能将调用后的 0 解释为消息原本没有内容。
 
-内部容量预估没有计入完整首头：上述样例估算 310，实际需要 314。外层 `SendRtmpChunks` 另加 1024 提供余量，但这不使内部预检查变成完整容量保证。
+`CreateChunk()` 在写入前检查完整编码长度。首块有 Basic Header 和 11 字节 Message Header，每个续块仍有 Basic Header。若本次编码携带扩展时间戳，每块再计 4 字节。上面的样例传入 314 字节容量时返回 314，传入 313 字节时返回 `-1`，输出缓冲和 `lenght` 保持原值。
 
 扩展时间戳还有当前字段差异：
 
@@ -338,7 +338,7 @@ CSID | 时间      | 长度300    | 类型20 | 流ID1，小端
 
 因此局部 Chunk 数组结束后，队列仍保存自己的字节副本。AMF 的 `data()` 虽共享内部缓冲、`reset()` 只重置索引，但当前命令会先同步复制到 Chunk 和 TCP 队列，下一次 reset 不会改写已经入队的副本。
 
-另一处需要区分的释放缺口是 AAC 配置：当前 `shared_ptr<char>::reset(new char[...])` 没有使用数组删除器，不能把“有 shared_ptr”直接解释为数组释放方式正确。完整销毁关系留阶段九。
+AVC 与 AAC 配置的负载都用 `new char[]` 分配，并为 `shared_ptr<char>` 指定 `std::default_delete<char[]>`。最后一个引用释放时，删除器会调用 `delete[]`。
 
 ### 7.2 命令、媒体与续发可能来自不同线程
 

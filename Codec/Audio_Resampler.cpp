@@ -19,14 +19,7 @@ AudioResampler::~AudioResampler()
 
 void AudioResampler::Close()
 {
-    if (swr_context_)
-    {
-        if (swr_is_initialized(swr_context_))
-        {
-            swr_close(swr_context_);
-            swr_context_ = nullptr;
-        }
-    }
+    swr_free(&this->swr_context_);
 }
 
 int AudioResampler::Convert(AVFramePtr in_frame, AVFramePtr& out_frame)
@@ -107,6 +100,7 @@ bool AudioResampler::Open(int in_samplerate,
     int ret = swr_init(swr_context_);
     if (ret < 0)
     {
+        this->Close();
         return false;
     }
 

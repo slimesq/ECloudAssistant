@@ -25,7 +25,8 @@ int RtmpPublisher::SetMediaInfo(MediaInfo media_info)
         {
             //更新这个编码参数大小，我们需要添加两个字节
             aac_sequence_header_size_ = media_info_.audio_specific_config_size + 2;
-            aac_sequence_header_.reset(new char[aac_sequence_header_size_]);
+            this->aac_sequence_header_.reset(new char[this->aac_sequence_header_size_],
+                                             std::default_delete<char[]>{});
             //填充字段
             uint8_t* data = (uint8_t*)aac_sequence_header_.get();
             //audio tag
@@ -144,7 +145,8 @@ int RtmpPublisher::PushVideoFrame(uint8_t* data, uint32_t size)
             {
                 has_key_frame_ = true;
                 rtmp_conn_->SendVideoData(0, avc_sequence_header_, avc_sequence_header_size_);
-                rtmp_conn_->SendVideoData(0, aac_sequence_header_, aac_sequence_header_size_);
+                this->rtmp_conn_->SendAudioData(
+                    0, this->aac_sequence_header_, this->aac_sequence_header_size_);
             }
             else
             {
@@ -178,6 +180,7 @@ int RtmpPublisher::PushVideoFrame(uint8_t* data, uint32_t size)
     index += size;
     playload_size = index;
     rtmp_conn_->SendVideoData(timestamp, playload, playload_size);
+    return 0;
 }
 
 int RtmpPublisher::PushAudioFrame(uint8_t* data, uint32_t size)

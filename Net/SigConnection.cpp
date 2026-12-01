@@ -32,7 +32,12 @@ bool SigConnection::OnRead(BufferReader& buffer)
 {
     while (buffer.ReadableBytes() > 0)
     {
-        HandleMessage(buffer);
+        auto const before{buffer.ReadableBytes()};
+        this->HandleMessage(buffer);
+        if (buffer.ReadableBytes() == before)
+        {
+            break;
+        }
     }
     return true;
 }
@@ -44,7 +49,10 @@ void SigConnection::OnClose()
 
 void SigConnection::HandleMessage(BufferReader& buffer)
 {
-    //处理message
+    if (buffer.ReadableBytes() < sizeof(packet_head))
+    {
+        return;
+    }
     packet_head* head = (packet_head*)buffer.Peek();
     if (buffer.ReadableBytes() < head->len)
     {
@@ -55,6 +63,14 @@ void SigConnection::HandleMessage(BufferReader& buffer)
     {
         case JOIN:
             doJoin(head);  //处理创建房间
+            break;
+        case OBTAINSTREAM:
+            if (head->len == sizeof(ObtainStreamReply_body) && this->state_ == PULLER &&
+                reinterpret_cast<ObtainStreamReply_body const*>(head)->result != S_OK_)
+            {
+                this->state_ = IDLE;
+                qDebug() << "获取流请求失败";
+            }
             break;
         case PLAYSTREAM:
             doPlayStream(head);
@@ -102,6 +118,7 @@ qint32 SigConnection::Join()
         body.SetId("154564");  //设置识别码，由外部传入
     }
     this->Send((char const*)&body, body.len);
+    return 0;
 }
 
 qint32 SigConnection::obtainStream()
@@ -163,6 +180,7 @@ void SigConnection::doPlayStream(packet_head const* data)
         }
         else
         {
+            this->state_ = IDLE;
             qDebug() << "播放流失败";
         }
     }
@@ -208,6 +226,7 @@ void SigConnection::doDeleteStream(packet_head const* data)
     DeleteStream_body* body = (DeleteStream_body*)data;
     if (body->streamCount == 0)
     {
+        this->state_ = IDLE;
         //停止推流
         if (stopStreamCb_)
         {
@@ -255,8 +274,8 @@ void SigConnection::doMouseMoveEvent(packet_head const* data)
     double combined_y =
         (static_cast<double>(body->yl_ratio) + (static_cast<double>(body->yr_ratio) / 100.0f)) /
         100.0f;
-    int x = static_cast<int>(combined_x * screen_->size().width() / screen_->devicePixelRatio());
-    int y = static_cast<int>(combined_y * screen_->size().height() / screen_->devicePixelRatio());
+    const int x{static_cast<int>(combined_x * this->screen_->size().width())};
+    const int y{static_cast<int>(combined_y * this->screen_->size().height())};
     QCursor::setPos(x, y);
 }
 

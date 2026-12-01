@@ -247,7 +247,7 @@ int WASAPICapture::capture()
 
         if (m_callback)
         {
-            m_callback(m_mixFormat, pData, numFrameAvailabel);
+            this->m_callback(this->m_mixFormat, this->m_pcmBuf.get(), numFrameAvailabel);
         }
 
         //释放这个缓存

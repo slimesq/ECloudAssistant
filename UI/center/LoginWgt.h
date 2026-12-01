@@ -1,5 +1,6 @@
 ﻿#ifndef LOGINWGT_H
 #define LOGINWGT_H
+#include <QByteArray>
 #include <QTcpSocket>
 #include <QLineEdit>
 #include <QPushButton>
@@ -15,7 +16,6 @@ signals:
     void sig_logined(std::string const ip, uint16_t port);
 protected slots:
     void ReadData();
-    void HandleMessage(packet_head const* data);
 
 protected:
     void HandleRegister(RegisterResult* data);
@@ -34,6 +34,7 @@ private:
     bool is_login_ = false;
     bool is_connect_ = false;
     QTcpSocket* socket_ = nullptr;
+    QByteArray m_receiveBuffer;
 };
 
 #endif  // LOGINWGT_H

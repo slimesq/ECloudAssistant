@@ -49,11 +49,6 @@ void AVDEMuxer::Close()
 {
     //将退出标志置为true;
     quit_ = true;
-    //释放字典
-    if (avDict_)
-    {
-        av_dict_free(&avDict_);
-    }
     //回收线程资源
     if (readthread_)
     {
@@ -64,6 +59,7 @@ void AVDEMuxer::Close()
             readthread_ = nullptr;
         }
     }
+    av_dict_free(&this->avDict_);
     //释放这个封装格式上下文
     if (pFormateCtx_)
     {

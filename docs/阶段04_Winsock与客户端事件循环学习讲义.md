@@ -123,8 +123,8 @@ EventLoop(2)
 `TaskScheduler::Start()` 的主体是：
 
 ```text
-设置 is_shutdown_ = false
-循环直到停止标志为 true：
+检查构造时初始化的停止标志
+只要 is_shutdown_ 为 false，就继续循环：
   → TimerQueue::HandleTimerEvent()
   → SelectTaskScheduler::HandleEvent()
 ```
@@ -153,7 +153,7 @@ channels_ + Channel 关注事件
   → 用 FD_ISSET 查询结果
 ```
 
-备份保存的是持续关注的对象，本轮返回集合保存的是当前就绪结果。不能把上次的就绪子集直接当作下一轮全部关注对象。
+备份保存的是持续关注的对象，本轮返回集合保存的是当前就绪结果。读、写、异常集合各按自己的标志重建，例如异常集合由 `is_fd_exp_reset_` 控制。
 
 代码中 `FD_ZERO` 用于清空集合，`FD_SET` 用于加入句柄，`FD_ISSET` 用于查询返回集合中是否包含该句柄。
 
@@ -207,9 +207,9 @@ Winsock 在三个集合都为空时可以返回 `WSAEINVAL`。结合当前零超
   → Channel::HandleEvent(EVENT_IN)
   → TcpConnection::HandleRead
       → 持有连接 mutex，检查关闭标志
-      → BufferReader::Read → recv
+      → BufferReader::Read → recv，按返回值决定继续还是关闭
       → 退出这一段锁范围
-      → readCb_(shared_from_this(), *read_buffer_)
+      → 收到数据时执行 readCb_(shared_from_this(), *read_buffer_)
 ```
 
 `readCb_` 是普通 C++ 回调，在当前调度线程同步执行，不是投递到 Qt GUI 线程。业务回调前已经释放连接锁，因此回调可以再进入 `Send()`；但这不代表业务内部所有共享字段都已受到保护。
@@ -223,13 +223,13 @@ Winsock 在三个集合都为空时可以返回 `WSAEINVAL`。结合当前零超
 | 结果 | API 的含义 | 当前 HandleRead 行为 |
 | --- | --- | --- |
 | `recv > 0` | 收到这些字节，不保证完整消息 | 更新写索引后进入业务回调 |
-| `recv == 0` | TCP 对端有序关闭了发送方向 | 没有专门关闭，仍进入业务回调 |
-| `SOCKET_ERROR + WSAEWOULDBLOCK` | 非阻塞接收暂时不能完成 | 没有区分原因，因负数调用 `Close()` |
-| 其他接收错误 | 依据错误码判断 | 同样按负数调用 `Close()` |
+| `recv == 0` | TCP 对端有序关闭了发送方向 | 调用 `Close()` 并结束本轮 |
+| `SOCKET_ERROR + WSAEWOULDBLOCK` | 非阻塞接收暂时没有数据 | 保留连接，等待下一次读事件 |
+| `SOCKET_ERROR + WSAEINTR` | 本次接收被中断 | 保留连接并返回调度循环 |
+| `BufferReader::Read` 报 `WSAENOBUFS` | 用户态接收缓冲无法继续扩容 | 按接收失败关闭连接 |
+| 其他接收错误 | 依据错误码判断 | 遇到不可恢复的错误时关闭连接 |
 
-此外，`BufferReader::Read()` 在缓冲增长限制分支也可能直接返回 0，根本没有调用 `recv`。所以包装函数的 0 与系统 `recv` 的 EOF 不能不加区分地混为一谈。
-
-对端发送方向进入 EOF 后，socket 仍会表现为可读。当前代码保留读关注，因而可能反复读到 0 并进入业务回调。就绪通知只表示可以尝试 I/O，最终仍要检查系统调用结果。
+缓冲达到增长限制时，`BufferReader::Read()` 直接报告 `WSAENOBUFS`。返回 0 对应的是 `recv()` 读到 EOF，关闭路径会撤掉读关注。就绪通知只表示可以尝试 I/O，具体动作取决于接收结果。
 
 ### 5.3 BufferReader 保留了什么
 
@@ -254,7 +254,7 @@ Peek()     = 可读区起点
 
 `BufferReader::ReadAll(std::string&)` 只是取出这个用户态缓冲中的可读数据并重置索引，与阶段三从 Qt socket 取数据的 `readAll()` 所在层次不同。
 
-持久读缓冲具备保留半包的能力，但业务解析还需在数据不足时返回、等待后续数据。当前 `SigConnection::OnRead()` 在缓冲非空时循环，`HandleMessage()` 遇到不完整消息却不消费也不告知外层，可能在回调内反复循环；具体包头与状态处理在阶段五继续检查。
+持久读缓冲会保留半包。`SigConnection::HandleMessage()` 等到包头和该消息的全部字节到齐才消费，`OnRead()` 会连续处理完整消息，遇到本轮可读字节数没有变化时退出循环。具体的包头、长度与状态处理在阶段五继续检查。
 
 ## 6. 发包：立即写、可写续发与队列
 
@@ -347,7 +347,7 @@ Peek()     = 可读区起点
 
 ### 8.1 TcpConnection::Close 实际做了什么
 
-`DisConnect()`、`HandleClose()`、`HandleError()`，以及部分读写错误分支，都会进入 `Close()`。其主体意图是：
+`DisConnect()`、`HandleClose()`、`HandleError()`、读到 TCP EOF，以及部分读写错误分支，都会进入 `Close()`。主体顺序如下。
 
 ```text
 尚未标记关闭
@@ -361,9 +361,9 @@ Peek()     = 可读区起点
 
 上述入口持有连接 `mutex` 时调用 `Close()`，两个关闭回调也在该锁内同步执行。它们的执行线程由触发关闭的入口决定；这与第 5.1 节中先解锁再执行的读回调不同。
 
-`SigConnection` 设置的关闭回调主要是进入 `OnClose()`、修改业务退出标志。不能仅因关闭回调执行过，就认定调度器注销、系统 socket 释放和业务线程停止都已完成。
+`SigConnection` 的关闭回调进入 `OnClose()` 并设置业务退出标志。此时调度器已经移除 Channel，系统 socket 的释放和媒体线程的停止仍有各自的入口。
 
-### 8.2 当前移除请求没有抵达派生实现
+### 8.2 调度器怎样移除 Channel
 
 必须把以下三个位置一起看：
 
@@ -371,11 +371,9 @@ Peek()     = 可读区起点
 | --- | --- |
 | `TcpConnection::Close()` | 经 `TaskScheduler*` 调用 `RmoveChannel(channel_)` |
 | [TaskScheduler.h](../Net/TaskScheduler.h) | `virtual RmoveChannel(ChannelPtr&)` 是空实现 |
-| [SelectTaskScheduler.h](../Net/SelectTaskScheduler.h)、对应 cpp | 定义的是 `RemoveChannel(ChannelPtr&)` |
+| [SelectTaskScheduler.h](../Net/SelectTaskScheduler.h)、对应 cpp | 以 `RmoveChannel(ChannelPtr&) override` 覆盖基类函数 |
 
-`RmoveChannel` 与 `RemoveChannel` 不是同名函数，后者没有覆盖前者。因此当前关闭路径调用到基类空实现，**没有执行 SelectTaskScheduler 中真正的删除逻辑**。
-
-这不只是拼写风格差异，而是虚函数派发没有抵达预期函数。`is_closed_ = true` 不能证明 `channels_` 和后续 select 集合已经移除了连接。
+关闭时会派发到 `SelectTaskScheduler::RmoveChannel()`，从 `channels_` 删除该 socket，并标记读、写、异常集合需要重建。`override` 让编译器检查派生函数确实覆盖了基类声明。
 
 ### 8.3 谁保持对象存活，谁释放 socket
 
@@ -386,7 +384,7 @@ Peek()     = 可读区起点
 Channel 中的回调 ──捕获裸 this──> TcpConnection
 ```
 
-后两行并没有形成对连接对象的共享持有。如果连接对象已被释放而 Channel 仍留在调度器中，旧回调就存在访问失效对象的风险；只保住 Channel 的寿命并不足够。
+本轮 `event_list` 可能已持有 Channel。即使关闭后已从 `channels_` 移除，仍要核对已取出的回调何时结束，因为其捕获的裸 `this` 不会延长连接对象的寿命。
 
 `TcpSocket` 的析构函数当前为空。局部封装对象结束，不会自动关闭它保存的句柄；成功路径把句柄交给连接对象使用，但没有明确的所有权转移接口，失败路径也要按实际代码确认清理。
 
@@ -396,7 +394,7 @@ Channel 中的回调 ──捕获裸 this──> TcpConnection
 
 `EventLoop::Quit()` 先对调度器调用 `Stop()`，再对工作线程 `join()`，最后清理内部容器。`Stop()` 设置原子停止标志，工作线程回到循环条件时才能结束。
 
-当前 select 为零超时，没有阻塞等待网络事件，但业务或定时回调仍可能迟迟不返回，影响 `join()`。`Start()` 还会重置停止标志，过早的停止请求可能被覆盖，具体时序已在[阶段一](阶段01_已有基础复用与源码阅读方法学习讲义.md)说明。
+当前 select 为零超时，业务或定时回调仍可能迟迟不返回，影响 `join()`。`Start()` 直接检查停止标志，`Stop()` 先于工作线程进入时，工作线程在首次检查就会退出。具体时序见[阶段一](阶段01_已有基础复用与源码阅读方法学习讲义.md)。
 
 停止循环、销毁调度器、关闭每个连接与销毁业务对象，需要相互匹配的顺序；连接还保存着调度器裸指针，不能假定它会反过来保持整个 EventLoop 存活。完整顺序留阶段九，本阶段先追清这些动作的边界。
 
@@ -421,7 +419,7 @@ Channel 中的回调 ──捕获裸 this──> TcpConnection
 1. `WSAStartup` 与其他 Winsock 函数怎样报告错误？`SOCKET` 为什么不能直接当 Linux 的 `int fd` 使用？
 2. 有两个调度器时，选择为什么从 1 开始？EventLoop 包装接口与连接直接使用的调度器有什么区别？
 3. fd 集合为什么要复制？零超时、空集合和异常集合在当前循环中各意味着什么？
-4. `recv == 0`、`WSAEWOULDBLOCK` 与缓冲限制返回 0，当前分别会走到哪里？
+4. `recv == 0`、`WSAEWOULDBLOCK` 与缓冲达到上限报 `WSAENOBUFS`，当前分别会走到哪里？
 5. 立即发送与可写续发怎样衔接？包装函数返回 0 为什么不能当作本轮发送字节数？
 6. 满 500 项、逻辑 Close、移除 Channel、释放 socket 和停止线程，哪些动作目前没有形成可靠闭环？
 

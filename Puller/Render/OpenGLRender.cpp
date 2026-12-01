@@ -62,10 +62,15 @@ void OpenGLRender::Repaint(AVFramePtr frame)
     this->update();  //调用这个update()会自动调用这个paintGL
 }
 
-void OpenGLRender::GetPosRation(MouseMove_Body& body)
+bool OpenGLRender::GetPosRation(MouseMove_Body& body)
 {
     //需要获取当前鼠标位置
-    QPoint localMousePos = this->mapFromGlobal(QCursor::pos()) - m_rect.topLeft();
+    auto const pos{this->mapFromGlobal(QCursor::pos())};
+    if (this->m_rect.isEmpty() || !this->m_rect.contains(pos))
+    {
+        return false;
+    }
+    auto const localMousePos{pos - this->m_rect.topLeft()};
     //获取x,y相对于这个宽高的比值
     double x = (static_cast<double>(localMousePos.x()) / static_cast<double>(m_rect.width())) * 100;
     double y =
@@ -76,6 +81,7 @@ void OpenGLRender::GetPosRation(MouseMove_Body& body)
     body.xr_ratio = static_cast<uint8_t>((x - static_cast<double>(body.xl_ratio)) * 100);
     body.yl_ratio = static_cast<uint8_t>(y);
     body.yr_ratio = static_cast<uint8_t>((y - static_cast<double>(body.yl_ratio)) * 100);
+    return true;
 }
 
 void OpenGLRender::showEvent(QShowEvent* event)

@@ -68,7 +68,15 @@ void TcpConnection::HandleRead()
             return;
         }
         int ret = read_buffer_->Read(channel_->GetSocket());
-        if (ret < 0)
+        if (ret == SOCKET_ERROR)
+        {
+            auto const error{WSAGetLastError()};
+            if (error == WSAEWOULDBLOCK || error == WSAEINTR)
+            {
+                return;
+            }
+        }
+        if (ret <= 0)
         {
             this->Close();
             return;
