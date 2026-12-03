@@ -403,6 +403,8 @@ bool RtmpConnection::SendNotifyMsg(uint32_t csid,
 
 bool RtmpConnection::IsKeyFrame(std::shared_ptr<char> data, uint32_t size)
 {
+    // FLV FrameType（高 4 位）：1 关键帧，2 帧间帧，3 可丢弃帧间帧（仅 H.263）
+    // 4 生成的关键帧（服务端保留），5 视频信息或命令帧
     uint8_t frame_type = (data.get()[0] >> 4) & 0x0f;
     uint8_t code_id = data.get()[0] & 0x0f;
     return (frame_type == 1 && code_id == RTMP_CODEC_ID_H264);
