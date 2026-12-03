@@ -19,83 +19,74 @@ RtmpPublisher::~RtmpPublisher()
 
 int RtmpPublisher::SetMediaInfo(MediaInfo media_info)
 {
-    //设置音视频消息
+    // 保存编码参数，共享持有 SPS、PPS 和 AAC 配置。
     media_info_ = media_info;
 
+    // 准备 AAC 序列头，由 2 字节 FLV 音频头和 AudioSpecificConfig 组成。
     if (media_info_.audio_codec_id == RTMP_CODEC_ID_AAC)
     {
         if (media_info_.audio_specific_config_size > 0)
         {
-            //更新这个编码参数大小，我们需要添加两个字节
             aac_sequence_header_size_ = media_info_.audio_specific_config_size + 2;
             this->aac_sequence_header_.reset(new char[this->aac_sequence_header_size_],
                                              std::default_delete<char[]>{});
-            //填充字段
             uint8_t* data = (uint8_t*)aac_sequence_header_.get();
-            //audio tag
-            data[0] = 0xAF;
-            data[1] = 0;
+            data[0] = 0xAF;  // FLV 音频头，高 4 位表示 AAC。
+            data[1] = 0;     // AACPacketType 为 0，表示序列头。
 
-            //拷贝数据
             memcpy(data + 2,
                    media_info_.audio_specific_config.get(),
                    media_info_.audio_specific_config_size);
         }
         else
         {
+            // 缺少 AudioSpecificConfig，将音频编码 ID 置 0。
             media_info_.audio_codec_id = 0;
         }
     }
 
+    // 准备 AVC 序列头，由 5 字节 FLV 视频头和 AVCDecoderConfigurationRecord 组成。
     if (media_info_.video_codec_id == RTMP_CODEC_ID_H264)
     {
         if (media_info_.sps_size > 0 && media_info_.pps_size > 0)
         {
-            //申请内存空间
             avc_sequence_header_.reset(new char[4096], std::default_delete<char[]>());
-            //填充字段
             uint8_t* data = (uint8_t*)avc_sequence_header_.get();
             uint32_t index = 0;
 
-            data[index++] = 0x17;  //keyframe
-            data[index++] = 0;     //avc header
+            data[index++] = 0x17;  // 高 4 位标记关键帧，低 4 位表示 AVC。
+            data[index++] = 0;     // AVCPacketType 为 0，表示序列头。
 
+            // 序列头的 3 字节 CompositionTime 填 0。
             data[index++] = 0;
             data[index++] = 0;
             data[index++] = 0;
 
+            // 配置记录版本为 1，接着从 SPS 复制 profile、兼容性和 level。
             data[index++] = 0x01;
             data[index++] = media_info_.sps.get()[1];
             data[index++] = media_info_.sps.get()[2];
             data[index++] = media_info_.sps.get()[3];
-            data[index++] = 0xff;
+            data[index++] = 0xff;  // 低 2 位为 3，后续每个 NALU 的长度字段占 4 字节。
 
-            //sps nums;
+            // 0xE1 的低 5 位表示 1 个 SPS，随后写入 2 字节大端长度和 SPS 数据。
             data[index++] = 0xE1;
-
-            //spa data length;
             data[index++] = media_info_.sps_size >> 8;
             data[index++] = media_info_.sps_size & 0xff;
-
-            //sps data
             memcpy(data + index, media_info_.sps.get(), media_info_.sps_size);
-            //更新索引
             index += media_info_.sps_size;
 
-            //pps
+            // 写入 1 个 PPS、2 字节大端长度和 PPS 数据。
             data[index++] = 0x01;
-            //pps length
             data[index++] = media_info_.pps_size >> 8;
             data[index++] = media_info_.pps_size & 0xff;
-
-            //sps data
             memcpy(data + index, media_info_.pps.get(), media_info_.pps_size);
             index += media_info_.pps_size;
 
-            //更新这个头部信息总长度
             avc_sequence_header_size_ = index;
         }
     }
+    // 序列头由 PushVideoFrame() 在首个关键帧前发送。
     return 0;
 }
 
