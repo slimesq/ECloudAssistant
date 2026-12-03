@@ -123,7 +123,7 @@ int WASAPICapture::start()
         return -1;
     }
 
-    if (m_isEnabeld)
+    if (m_isEnabled)
     {
         return 0;
     }
@@ -135,9 +135,9 @@ int WASAPICapture::start()
         return -1;
     }
 
-    m_isEnabeld = true;
+    m_isEnabled = true;
     m_threadPtr.reset(new std::thread([this]() {
-        while (this->m_isEnabeld)
+        while (this->m_isEnabled)
         {
             if (this->capture() < 0)
             {
@@ -151,9 +151,9 @@ int WASAPICapture::start()
 int WASAPICapture::stop()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_isEnabeld)
+    if (m_isEnabled)
     {
-        m_isEnabeld = false;
+        m_isEnabled = false;
         m_threadPtr->join();
         m_threadPtr.reset();
         m_threadPtr = nullptr;
@@ -203,7 +203,7 @@ int WASAPICapture::capture()
 {
     HRESULT hr = S_OK;
     uint32_t packetLength = 0;
-    uint32_t numFrameAvailabel = 0;
+    uint32_t numFramesAvailable = 0;
     BYTE* pData;
     DWORD flags;
 
@@ -224,16 +224,16 @@ int WASAPICapture::capture()
 
     while (packetLength > 0)
     {
-        hr = m_audioCaptureClient->GetBuffer(&pData, &numFrameAvailabel, &flags, NULL, NULL);
+        hr = m_audioCaptureClient->GetBuffer(&pData, &numFramesAvailable, &flags, NULL, NULL);
         if (FAILED(hr))
         {
             qDebug() << "m_audioCaptureClient->GetBuffer failed";
             return -1;
         }
 
-        if (m_pcmBufSize < numFrameAvailabel * m_mixFormat->nBlockAlign)  //缓冲区大小不足，需要扩容
+        if (m_pcmBufSize < numFramesAvailable * m_mixFormat->nBlockAlign)  //缓冲区大小不足，需要扩容
         {
-            m_pcmBufSize = numFrameAvailabel * m_mixFormat->nBlockAlign;
+            m_pcmBufSize = numFramesAvailable * m_mixFormat->nBlockAlign;
             m_pcmBuf.reset(new uint8_t[m_pcmBufSize], std::default_delete<uint8_t[]>());
         }
 
@@ -245,16 +245,16 @@ int WASAPICapture::capture()
 
         else
         {
-            memcpy(m_pcmBuf.get(), pData, numFrameAvailabel * m_mixFormat->nBlockAlign);
+            memcpy(m_pcmBuf.get(), pData, numFramesAvailable * m_mixFormat->nBlockAlign);
         }
 
         if (m_callback)
         {
-            this->m_callback(this->m_mixFormat.get(), this->m_pcmBuf.get(), numFrameAvailabel);
+            this->m_callback(this->m_mixFormat.get(), this->m_pcmBuf.get(), numFramesAvailable);
         }
 
         //释放这个缓存
-        hr = m_audioCaptureClient->ReleaseBuffer(numFrameAvailabel);
+        hr = m_audioCaptureClient->ReleaseBuffer(numFramesAvailable);
         if (FAILED(hr))
         {
             qDebug() << "ReleaseBuffer failed";

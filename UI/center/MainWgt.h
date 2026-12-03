@@ -11,7 +11,7 @@ class MainWgt : public QWidget
 public:
     explicit MainWgt(QWidget* parent = nullptr);
 public slots:
-    void slot_ItemCliked(int index);
+    void slot_ItemClicked(int index);
 
 private:
     QStackedWidget* stackWgt_;

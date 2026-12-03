@@ -62,7 +62,7 @@ void OpenGLRender::Repaint(AVFramePtr frame)
     this->update();  //调用这个update()会自动调用这个paintGL
 }
 
-bool OpenGLRender::GetPosRation(MouseMove_Body& body)
+bool OpenGLRender::GetPosRatio(MouseMove_Body& body)
 {
     //需要获取当前鼠标位置
     auto const pos{this->mapFromGlobal(QCursor::pos())};
@@ -115,7 +115,7 @@ void OpenGLRender::initializeGL()
 
     //赋值这个坐标和纹理
     GLuint posAttr = GLuint(program_->attributeLocation("aPos"));
-    GLuint texCord = GLuint(program_->attributeLocation("aTexCord"));
+    GLuint texCoord = GLuint(program_->attributeLocation("aTexCoord"));
 
     //创建VAO
     glGenVertexArrays(1, &VAO);
@@ -142,7 +142,7 @@ void OpenGLRender::initializeGL()
     glEnableVertexAttribArray(posAttr);
 
     //数组纹理坐标
-    glVertexAttribPointer(texCord,
+    glVertexAttribPointer(texCoord,
                           2,
                           GL_FLOAT,
                           GL_FALSE,
@@ -150,7 +150,7 @@ void OpenGLRender::initializeGL()
                           reinterpret_cast<GLvoid const*>(3 * sizeof(GLfloat)));
 
     //启用这个纹理
-    glEnableVertexAttribArray(texCord);
+    glEnableVertexAttribArray(texCoord);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);

@@ -17,7 +17,7 @@ LoginWgt::LoginWgt(QWidget* parent) : QWidget{parent}
     setAttribute(Qt::WA_StyledBackground);
     setFixedSize(600, 510);
 
-    acountEdit_ = new QLineEdit(this);
+    accountEdit_ = new QLineEdit(this);
     passwordEdit_ = new QLineEdit(this);
 
     loginBtn_ = new QPushButton(QString("登录"), this);
@@ -48,17 +48,17 @@ LoginWgt::LoginWgt(QWidget* parent) : QWidget{parent}
     }
 
     this->setObjectName("Loginer");
-    acountEdit_->setObjectName("AcountEdit");
+    accountEdit_->setObjectName("AccountEdit");
     passwordEdit_->setObjectName("PasswdEdit");
     loginBtn_->setObjectName("login_Btn");
 
-    acountEdit_->setPlaceholderText(QString("请输入账号"));
+    accountEdit_->setPlaceholderText(QString("请输入账号"));
     passwordEdit_->setPlaceholderText(QString("请输入密码"));
     passwordEdit_->setEchoMode(QLineEdit::Password);
 
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->addStretch(3);
-    layout->addWidget(acountEdit_, 0, Qt::AlignCenter);
+    layout->addWidget(accountEdit_, 0, Qt::AlignCenter);
     layout->addSpacing(30);
     layout->addWidget(passwordEdit_, 1, Qt::AlignCenter);
     layout->addWidget(loginBtn_, 2, Qt::AlignCenter);
@@ -180,10 +180,10 @@ void LoginWgt::HandleLoadLogin(LoginReply* data)
 
         //开始登录
         UserLogin login;
-        QString acount = acountEdit_->text();
+        QString account = accountEdit_->text();
         QString passwd = passwordEdit_->text();
         login.SetCode("345");
-        login.SetCount(acount.toStdString());
+        login.SetCount(account.toStdString());
         login.SetPasswd(passwd.toStdString());
         login.timestamp = GetTimeStamp();
         socket_->write((char const*)&login, login.len);

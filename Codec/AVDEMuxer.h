@@ -24,7 +24,7 @@ protected:
     bool FetchStreamInfo(std::string const& path);
     double audioDuration();
     double videoDuration();
-    static int InterruptFouction(void* arg);
+    static int InterruptFunction(void* arg);
 
 private:
     int videoIndex = -1;
@@ -33,7 +33,7 @@ private:
     AVDictionary* avDict_;
     std::atomic_bool quit_ = false;
     StreamCallBack streamCb_ = [](bool) {};
-    AVFormatContext* pFormateCtx_ = nullptr;
+    AVFormatContext* pFormatCtx_ = nullptr;
     std::unique_ptr<std::thread> readthread_;
     //解码器
     std::unique_ptr<AAC_Decoder> aacDecoder_;

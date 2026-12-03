@@ -24,13 +24,13 @@ AVDEMuxer::AVDEMuxer(AVContext* ac) : avContext_(ac), avDict_(nullptr), readthre
     av_dict_set(&avDict_, "reconnect_delay_max", "5", 0);
 
     //创建这个封装格式上下文
-    pFormateCtx_ = avformat_alloc_context();
+    pFormatCtx_ = avformat_alloc_context();
     //设置参数
-    pFormateCtx_->max_ts_probe = 50;
-    pFormateCtx_->probesize = 500000;
-    pFormateCtx_->interrupt_callback.callback = InterruptFouction;  //通过这个回调函数来去退出
-    pFormateCtx_->interrupt_callback.opaque = this;
-    pFormateCtx_->flags |= AVFMT_FLAG_DISCARD_CORRUPT;  //加速
+    pFormatCtx_->max_ts_probe = 50;
+    pFormatCtx_->probesize = 500000;
+    pFormatCtx_->interrupt_callback.callback = InterruptFunction;  //通过这个回调函数来去退出
+    pFormatCtx_->interrupt_callback.opaque = this;
+    pFormatCtx_->flags |= AVFMT_FLAG_DISCARD_CORRUPT;  //加速
 }
 
 AVDEMuxer::~AVDEMuxer()
@@ -61,10 +61,10 @@ void AVDEMuxer::Close()
     }
     av_dict_free(&this->avDict_);
     //释放这个封装格式上下文
-    if (pFormateCtx_)
+    if (pFormatCtx_)
     {
-        avformat_close_input(&pFormateCtx_);
-        pFormateCtx_ = nullptr;
+        avformat_close_input(&pFormatCtx_);
+        pFormatCtx_ = nullptr;
     }
 }
 
@@ -84,11 +84,11 @@ void AVDEMuxer::FetchStream(std::string const& path)
     }
     //如果这个结果为true就是有流信息，我们开始读取数据；
     AVPacketPtr packet = nullptr;
-    while (!quit_ && pFormateCtx_)
+    while (!quit_ && pFormatCtx_)
     {
         packet = AVPacketPtr(av_packet_alloc(), [](AVPacket* p) { av_packet_free(&p); });
         //在开始读取
-        int r = av_read_frame(pFormateCtx_, packet.get());
+        int r = av_read_frame(pFormatCtx_, packet.get());
         if (r == 0)  //读取成功
         {
             if (packet->stream_index == videoIndex)  //h264数据包
@@ -118,40 +118,40 @@ void AVDEMuxer::FetchStream(std::string const& path)
 bool AVDEMuxer::FetchStreamInfo(std::string const& path)
 {
     //获取流信息
-    if (avformat_open_input(&pFormateCtx_, path.c_str(), nullptr, &avDict_) != 0)
+    if (avformat_open_input(&pFormatCtx_, path.c_str(), nullptr, &avDict_) != 0)
     {
         return false;
     }
     //查询流信息
-    if (avformat_find_stream_info(pFormateCtx_, nullptr) < 0)  //查询失败
+    if (avformat_find_stream_info(pFormatCtx_, nullptr) < 0)  //查询失败
     {
         return false;
     }
     //遍历流
-    for (int i = 0; i < pFormateCtx_->nb_streams; i++)
+    for (int i = 0; i < pFormatCtx_->nb_streams; i++)
     {
-        if (pFormateCtx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+        if (pFormatCtx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
         {
             //更新视频流索引
             videoIndex = i;
             //时长
             avContext_->videoDuration =
-                pFormateCtx_->streams[i]->duration * av_q2d(pFormateCtx_->streams[i]->time_base);
+                pFormatCtx_->streams[i]->duration * av_q2d(pFormatCtx_->streams[i]->time_base);
         }
-        else if (pFormateCtx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
+        else if (pFormatCtx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
         {
             //更新视频流索引
             audioIndex = i;
             //时长
             avContext_->audioDuration =
-                pFormateCtx_->streams[i]->duration * av_q2d(pFormateCtx_->streams[i]->time_base);
+                pFormatCtx_->streams[i]->duration * av_q2d(pFormatCtx_->streams[i]->time_base);
         }
     }
 
     if (videoIndex != -1)  //存在视频流
     {
         //初始化视频解码器
-        if (h264Decoder_->Open(pFormateCtx_->streams[videoIndex]->codecpar) != 0)
+        if (h264Decoder_->Open(pFormatCtx_->streams[videoIndex]->codecpar) != 0)
         {
             h264Decoder_.reset();
             h264Decoder_ = nullptr;
@@ -161,7 +161,7 @@ bool AVDEMuxer::FetchStreamInfo(std::string const& path)
     if (audioIndex != -1)  //存在音频
     {
         //初始化音频解码器
-        if (aacDecoder_->Open(pFormateCtx_->streams[audioIndex]->codecpar) != 0)
+        if (aacDecoder_->Open(pFormatCtx_->streams[audioIndex]->codecpar) != 0)
         {
             aacDecoder_.reset();
             aacDecoder_ = nullptr;
@@ -182,7 +182,7 @@ double AVDEMuxer::videoDuration()
     return avContext_->videoDuration;
 }
 
-int AVDEMuxer::InterruptFouction(void* arg)
+int AVDEMuxer::InterruptFunction(void* arg)
 {
     //退出标志
     AVDEMuxer* thiz = (AVDEMuxer*)arg;

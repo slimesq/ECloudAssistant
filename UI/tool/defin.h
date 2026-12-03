@@ -26,11 +26,11 @@ std::string getFixedString(std::array<char, Capacity> const& _field)
 #pragma pack(push, 1)
 enum Cmd : uint16_t
 {
-    Minotor,
+    Monitor,
     ERROR_,
     Login,
     Register,
-    Destory,
+    Destroy,
     JOIN,
     OBTAINSTREAM,
     CREATESTREAM,
@@ -47,10 +47,10 @@ enum ResultCode
     S_OK_ = 0,
     SERVER_ERROR,
     REQUEST_TIMEOUT,
-    ALREADY_REDISTERED,
+    ALREADY_REGISTERED,
     USER_DISAPPEAR,
     ALREADY_LOGIN,
-    VERFICATE_FAILED,
+    VERIFICATION_FAILED,
 };
 
 struct packet_head
@@ -201,14 +201,14 @@ struct LoginResult : public packet_head
     std::array<char, 16> ctrSvrIp{};
 };
 
-struct UserDestory : public packet_head
+struct UserDestroy : public packet_head
 {
-    UserDestory() : packet_head()
+    UserDestroy() : packet_head()
     {
-        cmd = Destory;
-        len = sizeof(UserDestory);
+        cmd = Destroy;
+        len = sizeof(UserDestroy);
     }
-    void SeCode(std::string const& _value)
+    void SetCode(std::string const& _value)
     {
         protocol::setFixedString(this->code, _value);
     }
@@ -223,7 +223,7 @@ struct Monitor_body : public packet_head
 {
     Monitor_body() : packet_head()
     {
-        cmd = Minotor;
+        cmd = Monitor;
         len = sizeof(Monitor_body);
         ip.fill('\0');
     }
@@ -327,22 +327,22 @@ struct CreateStreamReply_body : public packet_head
         cmd = CREATESTREAM;
         len = sizeof(CreateStreamReply_body);
         result = SERVER_ERROR;
-        streamAddres.fill('\0');
+        streamAddress.fill('\0');
     }
-    void SetstreamAddres(std::string const& _value)
+    void SetStreamAddress(std::string const& _value)
     {
-        protocol::setFixedString(this->streamAddres, _value);
+        protocol::setFixedString(this->streamAddress, _value);
     }
-    std::string GetstreamAddres() const
+    std::string GetStreamAddress() const
     {
-        return protocol::getFixedString(this->streamAddres);
+        return protocol::getFixedString(this->streamAddress);
     }
     void SetCode(ResultCode const code)
     {
         result = code;
     }
     ResultCode result;
-    std::array<char, 70> streamAddres;
+    std::array<char, 70> streamAddress;
 };
 
 //播放流 提供播放流地址
@@ -353,30 +353,30 @@ struct PlayStream_body : public packet_head
         cmd = PLAYSTREAM;
         len = sizeof(PlayStream_body);
         result = SERVER_ERROR;
-        streamAddres.fill('\0');
+        streamAddress.fill('\0');
     }
-    void SetstreamAddres(std::string const& _value)
+    void SetStreamAddress(std::string const& _value)
     {
-        protocol::setFixedString(this->streamAddres, _value);
+        protocol::setFixedString(this->streamAddress, _value);
     }
-    std::string GetstreamAddres() const
+    std::string GetStreamAddress() const
     {
-        return protocol::getFixedString(this->streamAddres);
+        return protocol::getFixedString(this->streamAddress);
     }
     void SetCode(ResultCode const code)
     {
         result = code;
     }
     ResultCode result;
-    std::array<char, 70> streamAddres;
+    std::array<char, 70> streamAddress;
 };
 
-struct PlayStreamReplay_body : public packet_head
+struct PlayStreamReply_body : public packet_head
 {
-    PlayStreamReplay_body() : packet_head()
+    PlayStreamReply_body() : packet_head()
     {
         cmd = PLAYSTREAM;
-        len = sizeof(PlayStreamReplay_body);
+        len = sizeof(PlayStreamReply_body);
         result = SERVER_ERROR;
     }
     void SetCode(ResultCode const code)

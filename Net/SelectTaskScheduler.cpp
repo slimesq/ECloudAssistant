@@ -53,7 +53,7 @@ void SelectTaskScheduler::UpdateChannel(ChannelPtr channel)
     }
 }
 
-void SelectTaskScheduler::RmoveChannel(ChannelPtr& channel)
+void SelectTaskScheduler::RemoveChannel(ChannelPtr& channel)
 {
     std::lock_guard<std::mutex> lock(mutex_);
 

@@ -10,7 +10,7 @@ class H264_Decoder : public QThread, public DecodBase
 public:
     H264_Decoder(AVContext* ac, QObject* parent = nullptr);
     ~H264_Decoder();
-    int Open(AVCodecParameters const* codecParamer);
+    int Open(AVCodecParameters const* codecParameters);
     inline bool isFull()
     {
         return video_queue_.size() > 10;

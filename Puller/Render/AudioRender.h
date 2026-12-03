@@ -15,7 +15,7 @@ public:
     ~AudioRender();
     inline bool IsInit()
     {
-        return is_initail_;
+        return is_initialized_;
     }
     //获取缓冲区pcm大小
     int AvailableBytes();
@@ -24,7 +24,7 @@ public:
     void Write(AVFramePtr frame);
 
 private:
-    bool is_initail_ = false;
+    bool is_initialized_ = false;
     int nSampleSize_ = -1;
     int volume_ = 50;
     //接入设备

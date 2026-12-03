@@ -35,11 +35,11 @@ private:
     bool Decode(AVFrame* av_frame, AVPacket* av_packet);
 
 private:
-    using framPtr = std::shared_ptr<quint8>;
+    using framePtr = std::shared_ptr<quint8>;
     bool stop_;
-    bool is_initialzed_;
+    bool is_initialized_;
     quint32 frame_size_;
-    framPtr rgba_frame_;
+    framePtr rgba_frame_;
     quint32 width_;
     quint32 height_;
     qint64 video_index_;

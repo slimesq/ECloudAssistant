@@ -19,7 +19,7 @@ public:
     int Read(uint8_t* data, uint32_t samples);
     inline bool CaptureStarted() const
     {
-        return is_stared_;
+        return is_started_;
     }
     inline uint32_t GetChannels() const
     {
@@ -37,8 +37,8 @@ public:
 private:
     int StartCapture();
     int StopCapture();
-    bool is_initailed_ = false;
-    bool is_stared_ = false;
+    bool is_initialized_ = false;
+    bool is_started_ = false;
     uint32_t channels_ = 2;
     uint32_t samplerate_ = 48000;
     uint32_t bits_per_sample_ = 16;

@@ -15,7 +15,7 @@ public:
     ~TcpServer();
     virtual bool Start(std::string ip, uint16_t port);
     virtual void Stop();
-    inline std::string GetIPAddres() const
+    inline std::string GetIPAddress() const
     {
         return ip_;
     }
@@ -34,7 +34,7 @@ private:
     uint16_t port_;
     std::string ip_;
     std::unique_ptr<Acceptor> acceptor_;
-    bool is_stared_ = false;
+    bool is_started_ = false;
     std::unordered_map<int, TcpConnection::Ptr> connects_;
 };
 #endif

@@ -14,7 +14,7 @@ AudioCapture::~AudioCapture()
 
 bool AudioCapture::Init(uint32_t size)
 {
-    if (is_initailed_)
+    if (is_initialized_)
     {
         return true;
     }
@@ -25,10 +25,10 @@ bool AudioCapture::Init(uint32_t size)
     }
     else
     {
-        WAVEFORMATEX* audoFmt = capture_->getAudioFormat();
-        channels_ = audoFmt->nChannels;
-        samplerate_ = audoFmt->nSamplesPerSec;
-        bits_per_sample_ = audoFmt->wBitsPerSample;
+        WAVEFORMATEX* audioFmt = capture_->getAudioFormat();
+        channels_ = audioFmt->nChannels;
+        samplerate_ = audioFmt->nSamplesPerSec;
+        bits_per_sample_ = audioFmt->wBitsPerSample;
     }
 
     //创建buffer
@@ -38,16 +38,16 @@ bool AudioCapture::Init(uint32_t size)
     {
         return false;
     }
-    is_initailed_ = true;
+    is_initialized_ = true;
     return true;
 }
 
 void AudioCapture::Close()
 {
-    if (is_initailed_)
+    if (is_initialized_)
     {
         StopCapture();
-        is_initailed_ = false;
+        is_initialized_ = false;
     }
 }
 
@@ -86,13 +86,13 @@ int AudioCapture::StartCapture()
     {
         return -1;
     }
-    is_stared_ = true;
+    is_started_ = true;
     return 0;
 }
 
 int AudioCapture::StopCapture()
 {
     capture_->stop();
-    is_stared_ = false;
+    is_started_ = false;
     return 0;
 }

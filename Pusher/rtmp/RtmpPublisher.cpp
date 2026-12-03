@@ -1,5 +1,5 @@
 ﻿#include "RtmpPublisher.h"
-#include "H264Paraser.h"
+#include "H264Parser.h"
 #include <cstring>
 #include <vector>
 
@@ -125,7 +125,7 @@ int RtmpPublisher::OpenUrl(std::string url, int msec)
 
     //创建rtmp_conn_
     rtmp_conn_.reset(new RtmpConnection(
-        shared_from_this(), event_loop_->GetTaskSchduler().get(), socket.GetSocket()));
+        shared_from_this(), event_loop_->GetTaskScheduler().get(), socket.GetSocket()));
     this->has_key_frame_ = false;
 
     //连接成功，我们需要开始rtmp握手
@@ -144,13 +144,13 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
         return 0;
     }
 
-    std::vector<H264Paraser::Nal> nals;
+    std::vector<H264Parser::Nal> nals;
     uint64_t payloadSize{5};  // FLV 视频头、AVCPacketType、CompositionTime
     bool isKeyFrame{false};
     auto const* const end{_data + _size};
     for (auto const* next{_data}; next < end;)
     {
-        auto const nal{H264Paraser::findNal(next, static_cast<uint32_t>(end - next))};
+        auto const nal{H264Parser::findNal(next, static_cast<uint32_t>(end - next))};
         if (!nal.first)
         {
             break;
@@ -209,12 +209,12 @@ int RtmpPublisher::PushAudioFrame(uint8_t* data, uint32_t size)
     {
         uint64_t timestamp = timestamp_.Elapsed();
         uint32_t play_size = size + 2;
-        std::shared_ptr<char> playload(new char[size + 2], std::default_delete<char[]>());
+        std::shared_ptr<char> payload(new char[size + 2], std::default_delete<char[]>());
         //填充字段
-        playload.get()[0] = 0xAF;
-        playload.get()[1] = 1;
-        memcpy(playload.get() + 2, data, size);
-        rtmp_conn_->SendAudioData(timestamp, playload, play_size);
+        payload.get()[0] = 0xAF;
+        payload.get()[1] = 1;
+        memcpy(payload.get() + 2, data, size);
+        rtmp_conn_->SendAudioData(timestamp, payload, play_size);
     }
     return 0;
 }

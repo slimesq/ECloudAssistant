@@ -71,7 +71,7 @@ bool AVPlayer::Connect(QString ip, uint16_t port, QString code)
     }
     qDebug() << "连接信令服务器成功";
     //生成一个信令连接器
-    sig_conn_.reset(new SigConnection(loop_->GetTaskSchduler().get(),
+    sig_conn_.reset(new SigConnection(loop_->GetTaskScheduler().get(),
                                       tcp_socket.GetSocket(),
                                       code,
                                       SigConnection::CONTROLLING));  //控制端
@@ -139,7 +139,7 @@ void AVPlayer::mouseMoveEvent(QMouseEvent* event)
     if (this->sig_conn_ && !this->sig_conn_->IsClosed())
     {
         MouseMove_Body body;
-        if (this->GetPosRation(body))
+        if (this->GetPosRatio(body))
         {
             this->sig_conn_->Send(reinterpret_cast<char const*>(&body), body.len);
         }

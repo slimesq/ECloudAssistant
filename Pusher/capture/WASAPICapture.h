@@ -31,7 +31,7 @@ public:
 
 private:
     bool m_initialized = false;
-    bool m_isEnabeld = false;
+    bool m_isEnabled = false;
     int adjustFormatTo16Bits(WAVEFORMATEX* pwfx);
     int capture();
     int const REFTIMES_PER_SEC = 10000000;

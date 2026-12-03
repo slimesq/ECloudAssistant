@@ -27,7 +27,7 @@ void RemoteManager::Init(QString const& sigIp, uint16_t port, QString const& cod
     qDebug() << "连接信令服务器成功";
     //生成一个信令连接器
     sig_conn_.reset(new SigConnection(
-        event_loop_->GetTaskSchduler().get(), tcp_socket.GetSocket(), code));  //默认被控端
+        event_loop_->GetTaskScheduler().get(), tcp_socket.GetSocket(), code));  //默认被控端
     sig_conn_->SetStopStreamCallBack([this]() { this->HandleStopStream(); });
     sig_conn_->SetStartStreamCallBack(
         [this](QString const& streamAddr) { return this->HandleStartStream(streamAddr); });

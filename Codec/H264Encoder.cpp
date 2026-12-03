@@ -11,7 +11,7 @@ H264Encoder::~H264Encoder()
     Close();
 }
 
-bool H264Encoder::OPen(qint32 width, qint32 height, qint32 framerate, qint32 bitrate, qint32 format)
+bool H264Encoder::Open(qint32 width, qint32 height, qint32 framerate, qint32 bitrate, qint32 format)
 {
     //初始化编码器
     config_.video.width = width;

@@ -30,7 +30,7 @@ int AudioRender::AvailableBytes()
 bool AudioRender::InitAudio(int nChannels, int SampleRate, int nSampleSize)
 {
     //初始化音频输出
-    if (audioOut_ || is_initail_ || device_)
+    if (audioOut_ || is_initialized_ || device_)
     {
         return true;
     }
@@ -58,7 +58,7 @@ bool AudioRender::InitAudio(int nChannels, int SampleRate, int nSampleSize)
     audioOut_->setVolume(volume_ / 100.0);
     //创建接入设备
     device_ = audioOut_->start();
-    is_initail_ = true;
+    is_initialized_ = true;
     return true;
 }
 

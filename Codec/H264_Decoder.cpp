@@ -12,16 +12,16 @@ H264_Decoder::~H264_Decoder()
     Close();
 }
 
-int H264_Decoder::Open(AVCodecParameters const* codecParamer)
+int H264_Decoder::Open(AVCodecParameters const* codecParameters)
 {
     //i
-    if (is_initial_ || !codecParamer)
+    if (is_initial_ || !codecParameters)
     {
         return -1;
     }
 
     //创建解码器
-    codec_ = const_cast<AVCodec*>(avcodec_find_decoder(codecParamer->codec_id));
+    codec_ = const_cast<AVCodec*>(avcodec_find_decoder(codecParameters->codec_id));
     if (!codec_)
     {
         return -1;
@@ -30,7 +30,7 @@ int H264_Decoder::Open(AVCodecParameters const* codecParamer)
     //创建解码器上下文
     codecCtx_ = avcodec_alloc_context3(codec_);
     //复制解码器参数到上下文
-    if (avcodec_parameters_to_context(codecCtx_, codecParamer) < 0)
+    if (avcodec_parameters_to_context(codecCtx_, codecParameters) < 0)
     {
         return -1;
     }

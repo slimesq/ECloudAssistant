@@ -1,5 +1,5 @@
-﻿#ifndef AV_COMMOEN_H
-#define AV_COMMOEN_H
+﻿#ifndef AV_COMMON_H
+#define AV_COMMON_H
 #include <QtGlobal>
 #include <QDebug>
 #include <memory>
@@ -65,7 +65,7 @@ public:
 class EncodBase
 {
 public:
-    EncodBase() : is_initialzed_(false), codec_(nullptr), codecContext_(nullptr)
+    EncodBase() : is_initialized_(false), codec_(nullptr), codecContext_(nullptr)
     {
         config_ = {};
     }
@@ -86,7 +86,7 @@ public:
     }
 
 protected:
-    bool is_initialzed_ = false;
+    bool is_initialized_ = false;
     AVConfig config_;
     AVCodec* codec_;
     AVCodecContext* codecContext_ = nullptr;
@@ -128,4 +128,4 @@ protected:
     AVCodecContext* codecCtx_;
 };
 
-#endif  //AV_COMMOEN_H
+#endif  //AV_COMMON_H

@@ -26,6 +26,6 @@ public:
     int BuildC0C1(char* buf, uint32_t buf_size);
 
 private:
-    State handshake_state_;
+    State handshake_state_;  // 记录本端握手进度，表示正在等待哪段数据或握手已完成。
 };
 #endif

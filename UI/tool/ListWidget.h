@@ -9,7 +9,7 @@ public:
     ~ListWidget();
     void AddWidget(CustomWgt* widget);
 signals:
-    void itemCliked(int index);
+    void itemClicked(int index);
 
 protected:
     void mousePressEvent(QMouseEvent* event) override;

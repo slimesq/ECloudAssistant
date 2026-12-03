@@ -23,13 +23,11 @@ AVC 即 H.264。本讲再补客户端实际使用的发布应答、AVC/AAC 负�
 
 | 顺序 | 文件 | 本阶段看什么 |
 | --- | --- | --- |
-| 1 | [rtmp.h](../Pusher/rtmp/rtmp.h)、[RtmpPublisher.cpp](../Pusher/rtmp/RtmpPublisher.cpp)、[H264Paraser.cpp](../Codec/H264Paraser.cpp) | URL、配置、OpenUrl、NAL 遍历与首个 IDR |
+| 1 | [rtmp.h](../Pusher/rtmp/rtmp.h)、[RtmpPublisher.cpp](../Pusher/rtmp/RtmpPublisher.cpp)、[H264Parser.cpp](../Codec/H264Parser.cpp) | URL、配置、OpenUrl、NAL 遍历与首个 IDR |
 | 2 | [RtmpConnection.h](../Pusher/rtmp/RtmpConnection.h)、[RtmpConnection.cpp](../Pusher/rtmp/RtmpConnection.cpp) | 接收分派、AMF 命令、发布状态与发送消息 |
 | 3 | [RtmpHandshake.cpp](../Pusher/rtmp/RtmpHandshake.cpp)、[amf.cpp](../Pusher/rtmp/amf.cpp) | 复用基础，核对客户端的接入与参数 |
 | 4 | [RtmpMessage.h](../Pusher/rtmp/RtmpMessage.h)、[RtmpChunk.cpp](../Pusher/rtmp/RtmpChunk.cpp) | 字段、输入/输出块大小、分块及重组 |
 | 5 | [RtmpPushManager.cpp](../Pusher/RtmpPushManager.cpp)、[TcpConnection.cpp](../Net/TcpConnection.cpp) | 编码提交、复制、执行线程和关闭交界 |
-
-`CretaeStream / playload` 等名称沿用源码拼写。
 
 ## 2. 先分清地址、编号与连接成功的层次
 
@@ -93,16 +91,16 @@ RtmpPublisher::OpenUrl
 
 ### 3.2 当前发出了哪些 AMF 参数
 
-正常首次调用时，`number_` 从 0 开始递增：
+首次走发布主流程时，`number_` 从 0 开始为 `connect`、`createStream` 和 `publish` 分配事务号：
 
 | 方法 | 当前源码编码的主要参数 | 发送时的流 ID |
 | --- | --- | --- |
 | `Connect()` | `"connect", 1, {app, type}` | 0 |
-| `CretaeStream()` | `"createStream", 2, null` | 0 |
+| `CreateStream()` | `"createStream", 2, null` | 0 |
 | `Publish()` | `"publish", 3, null, stream_name` | createStream 返回的值 |
-| `DeleteStream()` | `"DeleteStream", 下一个事务号, null, stream_id` | 当前 `stream_id_` |
+| `DeleteStream()` | `"deleteStream", 0, null, stream_id`，最后一项是 AMF Number | 0 |
 
-这里的 null 来自 `AmfEncoder::encodeObjects()`：传入空对象集合时，它实际编码 AMF0 Null，而不是空 Object。非空 connect 对象的属性顺序由容器遍历决定，不要求按固定字节顺序背诵。
+传入空对象集合时，`AmfEncoder::encodeObjects()` 写入 AMF0 Null。`deleteStream` 使用连接级消息头，Message Stream ID 为 0。待删除的流 ID 来自 `createStream` 应答，写在 AMF 负载中。非空 connect 对象的属性顺序由容器遍历决定。
 
 与 [Adobe RTMP 原始规范的 Commands 文档](https://ossrs.net/lts/en-us/assets/files/rtmp_specification_1.0-25a467618b92a3115bc97d4b0038b0ff.pdf)对照，当前 publish 使用递增事务号，且未编码 `live / record / append` 发布类型；标准的 publish 事务号为 0。它是当前实现的差异，不能把表中的所有参数当成通用发布模板。
 
@@ -113,7 +111,7 @@ RtmpPublisher::OpenUrl
 | 当前状态与收到的内容 | 当前动作 |
 | --- | --- |
 | 调用 Connect() | 设为 `START_CONNECT` |
-| `START_CONNECT` 收到 _result，code 为 `NetConnection.Connect.Success` | 调用 CretaeStream，设为 `START_CREATE_STREAM` |
+| `START_CONNECT` 收到 _result，code 为 `NetConnection.Connect.Success` | 调用 CreateStream，设为 `START_CREATE_STREAM` |
 | `START_CREATE_STREAM` 收到 _result，取得的 Number 大于 0 | 保存 `stream_id_`，调用 Publish，设为 `START_PUBLISH` |
 | `START_PUBLISH` 收到 onStatus，code 为 `NetStream.Publish.Start` | 设 `is_publishing_=true`；枚举仍为 `START_PUBLISH` |
 
@@ -175,7 +173,7 @@ SendVideoData(0, AVC 配置)
 
 ### 4.3 遍历整个 Annex B 输入来识别 IDR
 
-`RtmpPushManager::PushVideo()` 保留完整编码输出及其中的起始码。`RtmpPublisher::PushVideoFrame()` 用 `H264Paraser::findNal()` 逐个取出 NAL，每个 NAL 的首字节与 `0x1F` 按位与即可得到类型。只要输入中有类型 5 的 IDR 切片，当前视频负载就标为关键帧。
+`RtmpPushManager::PushVideo()` 保留完整编码输出及其中的起始码。`RtmpPublisher::PushVideoFrame()` 用 `H264Parser::findNal()` 逐个取出 NAL，每个 NAL 的首字节与 `0x1F` 按位与即可得到类型。只要输入中有类型 5 的 IDR 切片，当前视频负载就标为关键帧。
 
 例如，一个包以 SPS（类型 7）和 PPS（类型 8）开头，后面才是 IDR，遍历仍会识别到 IDR。只有 SPS 和 PPS 时，配置 NAL 的存在不会打开首个关键帧的发送门槛。这里检查的是 NAL 类型，IDR 图像是否可解码还要结合配置和切片数据判断。[FFmpeg 的 H.264 类型定义](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/h264.h)
 
@@ -275,8 +273,8 @@ AF | 01 | raw AAC
 | `RtmpMessage` 字段 | 作用 |
 | --- | --- |
 | `_timestamp` | 完整消息的毫秒时间戳。接收端重组完成时得到该值，出站分块按它编码时间字段 |
-| `index` | 接收端已经重组的负载字节数，也是下一块负载写入 `playload` 的偏移 |
-| `playload` | 由 `std::shared_ptr<char>` 共享持有的消息负载。复制消息时共享字节数组 |
+| `index` | 接收端已经重组的负载字节数，也是下一块负载写入 `payload` 的偏移 |
+| `payload` | 由 `std::shared_ptr<char>` 共享持有的消息负载。复制消息时共享字节数组 |
 
 `CreateChunk()` 当前为每条消息建立 fmt0 首块，后续块用 fmt3。24 位时间、消息长度和扩展时间戳使用大端，fmt0 中 Message Stream ID 使用小端；这是必须保留的字节序区别。
 
@@ -358,13 +356,13 @@ Publisher::Close
   → DisConnect
   → TcpConnection::Close 先设 is_closed_=true
   → 关闭回调 OnClose 清除 is_publishing_
-  → DeleteStream 组包并设 START_DELETE_STREAM
-  → SendInvokeMsg 因 IsClosed() 返回 false
+  → DeleteStream 组装小写 deleteStream 命令并设 START_DELETE_STREAM
+  → SendInvokeMsg 因 IsClosed() 拒发，DeleteStream 返回 false
 ```
 
-所以这条路径没有完成“先通知远端取消发布，再关闭连接”的过程。`DeleteStream()` 自身仍返回 true，也不能拿它证明发送成功。
+这条关闭路径由 TCP 断开触发服务端清理。`DeleteStream()` 已构造正确的 AMF 参数，但发包入口此时拒绝该消息。若在连接仍打开时调用，应在发送入口核对命令内容和消息头。
 
-当前命令名为大写 `DeleteStream`，ENET 也识别这个拼写；原始规范 Commands 第 4.2.3 节使用小写 `deleteStream`，事务号为 0，并说明不发送应答。客户端 `HandleOnStatus()` 中对 `NetStream.Unpublish.Success` 的期待，不是标准 deleteStream 必然返回的确认。标准依据同第 3.2 节的 RTMP 规范。
+第 3.2 节引用的 RTMP 规范在 Commands 第 4.2.3 节规定 `deleteStream` 无应答。`HandleOnStatus()` 仍处理服务端可能额外发来的 `NetStream.Unpublish.Success`。
 
 ### 8.2 分清重用 Publisher 与主流程新建对象
 

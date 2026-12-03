@@ -13,7 +13,7 @@ AudioEncoder::~AudioEncoder()
 bool AudioEncoder::Open(AVConfig& config)
 {
     //初始化编码器
-    if (is_initialzed_)
+    if (is_initialized_)
     {
         return false;
     }
@@ -63,7 +63,7 @@ bool AudioEncoder::Open(AVConfig& config)
         return false;
     }
 
-    is_initialzed_ = true;
+    is_initialized_ = true;
     return true;
 }
 
@@ -80,7 +80,7 @@ void AudioEncoder::Close()
 uint32_t AudioEncoder::GetFrameSamples()
 {
     //获取帧数
-    if (is_initialzed_)
+    if (is_initialized_)
     {
         return codecContext_->frame_size;
     }

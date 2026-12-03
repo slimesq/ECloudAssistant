@@ -24,7 +24,7 @@
 | RTMP 发布 | `RtmpConnection → TcpConnection` | 共用本讲收发组件，协议和媒体封装留阶段七 |
 | FFmpeg 拉流与播放 | `AVDEMuxer` 等 | 内部读取与播放线程留阶段八，不概括为都使用本套调度器 |
 
-当前主构建使用 `SelectTaskScheduler`；`Net/main.cpp`、`Acceptor`、`TcpServer`、`EpoolTaskScheduler` 被主目标排除。阅读范围沿用阶段零，不要求另跑这些演示入口。
+当前主构建使用 `SelectTaskScheduler`；`Net/main.cpp`、`Acceptor`、`TcpServer`、`EpollTaskScheduler` 被主目标排除。阅读范围沿用阶段零，不要求另跑这些演示入口。
 
 ### 1.2 阅读顺序
 
@@ -104,9 +104,9 @@ EventLoop(2)
 
 客户端主窗口构造时，`RemoteManager` 的基类 `RtmpPushManager` 已创建 `EventLoop(1)`，派生类自身又创建 `EventLoop(2)`。前者供 RTMP 发布使用，后者供信令连接使用；它们是两组不同的调度对象。
 
-### 3.2 GetTaskSchduler 怎样分配连接
+### 3.2 GetTaskScheduler 怎样分配连接
 
-`GetTaskSchduler()` 沿用源码拼写：
+`GetTaskScheduler()` 按调度器数量选择线程。
 
 - 只有一个调度器时，返回编号 0。
 - 有两个时，`index_` 初值是 1，串行调用的选择顺序为 **1 → 0 → 1 → 0**。
@@ -369,11 +369,11 @@ Peek()     = 可读区起点
 
 | 位置 | 实际名称与作用 |
 | --- | --- |
-| `TcpConnection::Close()` | 经 `TaskScheduler*` 调用 `RmoveChannel(channel_)` |
-| [TaskScheduler.h](../Net/TaskScheduler.h) | `virtual RmoveChannel(ChannelPtr&)` 是空实现 |
-| [SelectTaskScheduler.h](../Net/SelectTaskScheduler.h)、对应 cpp | 以 `RmoveChannel(ChannelPtr&) override` 覆盖基类函数 |
+| `TcpConnection::Close()` | 经 `TaskScheduler*` 调用 `RemoveChannel(channel_)` |
+| [TaskScheduler.h](../Net/TaskScheduler.h) | `virtual RemoveChannel(ChannelPtr&)` 是空实现 |
+| [SelectTaskScheduler.h](../Net/SelectTaskScheduler.h)、对应 cpp | 以 `RemoveChannel(ChannelPtr&) override` 覆盖基类函数 |
 
-关闭时会派发到 `SelectTaskScheduler::RmoveChannel()`，从 `channels_` 删除该 socket，并标记读、写、异常集合需要重建。`override` 让编译器检查派生函数确实覆盖了基类声明。
+关闭时会派发到 `SelectTaskScheduler::RemoveChannel()`，从 `channels_` 删除该 socket，并标记读、写、异常集合需要重建。`override` 让编译器检查派生函数确实覆盖了基类声明。
 
 ### 8.3 谁保持对象存活，谁释放 socket
 
@@ -405,7 +405,7 @@ Channel 中的回调 ──捕获裸 this──> TcpConnection
 已有可用的自建网络连接和调试器时，选择一条路径：
 
 1. 若观察读取，在 `TcpConnection::HandleRead()` 调用 `read_buffer_->Read()` 后设断点；若观察发送，在 `Send()` 的 `Append()` 之后设断点。再用已有调试器运行 Debug 产物，沿既有信令流程观察一次调用。
-2. 查看调用栈、当前线程和 `task_schduler_->GetId()`。发送从哪里调用，就先在哪个线程尝试；不要只凭函数属于网络类就判断为网络线程。
+2. 查看调用栈、当前线程和 `task_scheduler_->GetId()`。发送从哪里调用，就先在哪个线程尝试；不要只凭函数属于网络类就判断为网络线程。
 3. 若观察读取，核对本次读入后的索引和返回值，再跟到业务回调看它消费多少；若观察发送，先确认入队，再跟入 `BufferWriter::Send()` 查看队首 Packet 的 `writeIndex`，返回 `HandleWrite()` 后核对 `IsWriting()`。读写任选一条观察即可。
 
 没有连接条件时，先按源码确认调度线程和三条 I/O 路径，再用第 6.3 节的 3 / 暂缓 / 11 字节结果推演索引。能解释部分发送即可，不强行制造队列满、网络错误或完整远控。

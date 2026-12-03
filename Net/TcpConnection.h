@@ -13,12 +13,12 @@ public:
     using DisConnectCallback = std::function<void(std::shared_ptr<TcpConnection>)>;
     using CloseCallback = std::function<void(std::shared_ptr<TcpConnection>)>;
     using ReadCallback = std::function<bool(std::shared_ptr<TcpConnection>, BufferReader& buffer)>;
-    TcpConnection(TaskScheduler* task_schduler, int sockfd);
+    TcpConnection(TaskScheduler* task_scheduler, int sockfd);
     virtual ~TcpConnection();
 
-    inline TaskScheduler* GetTaskSchduler() const
+    inline TaskScheduler* GetTaskScheduler() const
     {
-        return task_schduler_;
+        return task_scheduler_;
     }
     inline void SetReadCallback(ReadCallback const& cb)
     {
@@ -50,7 +50,7 @@ protected:
 protected:
     friend class TcpServer;
     bool is_closed_;
-    TaskScheduler* task_schduler_;
+    TaskScheduler* task_scheduler_;
     void SetDisConnectCallback(DisConnectCallback const& cb)
     {
         disconnectCb_ = cb;

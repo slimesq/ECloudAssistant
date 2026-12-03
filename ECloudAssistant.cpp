@@ -16,7 +16,7 @@ ECloudAssistant::ECloudAssistant(QWidget* parent) : QWidget(parent)
     titleWgt_ = new TitleWgt(this);
     listWgt_ = new ListInfoWgt(this);
 
-    connect(listWgt_, &ListInfoWgt::sig_Select, mainWgt_, &MainWgt::slot_ItemCliked);
+    connect(listWgt_, &ListInfoWgt::sig_Select, mainWgt_, &MainWgt::slot_ItemClicked);
 
     //布局
     QGridLayout* layout = new QGridLayout(this);

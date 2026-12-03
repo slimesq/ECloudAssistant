@@ -1,14 +1,14 @@
 #include "Timer.h"
 
-TimerId TimerQueue::AddTimer(TimerEvent const& event, uint32_t mesc)
+TimerId TimerQueue::AddTimer(TimerEvent const& event, uint32_t msec)
 {
     int64_t time_point = GetTimeNow();
     TimerId timer_id = ++last_timer_id_;
 
-    auto timer = std::make_shared<Timer>(event, mesc);
+    auto timer = std::make_shared<Timer>(event, msec);
     timer->SetNextTimeOut(time_point);
     timers_.emplace(timer_id, timer);
-    events_.emplace(std::pair<int64_t, TimerId>(time_point + mesc, timer_id), timer);
+    events_.emplace(std::pair<int64_t, TimerId>(time_point + msec, timer_id), timer);
     return timer_id;
 }
 
@@ -33,7 +33,7 @@ void TimerQueue::HandleTimerEvent()
             TimerId timerId = events_.begin()->first.second;
             if (events_.begin()->first.second)
             {
-                bool flag = events_.begin()->second->evenrt_callbak_();
+                bool flag = events_.begin()->second->event_callback_();
                 if (flag)  //反复执行
                 {
                     events_.begin()->second->SetNextTimeOut(timepoint);

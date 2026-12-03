@@ -32,7 +32,7 @@ MainWgt::MainWgt(QWidget* parent) : QWidget{parent}
     stackWgt_->setCurrentWidget(remoteWgt_);
 }
 
-void MainWgt::slot_ItemCliked(int index)
+void MainWgt::slot_ItemClicked(int index)
 {
     QWidget* widget = stackWgt_->widget(index);
     if (widget)

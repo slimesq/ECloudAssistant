@@ -50,7 +50,7 @@ file(GLOB_RECURSE PROJECT_MODULE_SOURCES CONFIGURE_DEPENDS
 foreach(unused IN ITEMS
     Net/main.cpp
     Net/Acceptor.cpp Net/Acceptor.h
-    Net/EpoolTaskScheduler.cpp Net/EpoolTaskScheduler.h
+    Net/EpollTaskScheduler.cpp Net/EpollTaskScheduler.h
     Net/TcpServer.cpp Net/TcpServer.h)
     list(REMOVE_ITEM PROJECT_MODULE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${unused}")
 endforeach()

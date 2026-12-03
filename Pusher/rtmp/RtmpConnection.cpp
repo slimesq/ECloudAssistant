@@ -116,7 +116,7 @@ bool RtmpConnection::HandleMessage(RtmpMessage& rtmp_msg)  //INVOKE CHUNK_SIZE
             ret = HandleInvoke(rtmp_msg);
             break;
         case RTMP_SET_CHUNK_SIZE:
-            rtmp_chunk_->SetInChunkSize(ReadUint32BE(rtmp_msg.playload.get()));
+            rtmp_chunk_->SetInChunkSize(ReadUint32BE(rtmp_msg.payload.get()));
             break;
         default:
             break;
@@ -131,7 +131,7 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
 
     amf_decoder_->reset();  //清空解码器
 
-    int bytes_used = amf_decoder_->decode((char const*)rtmp_msg.playload.get(), rtmp_msg.length, 1);
+    int bytes_used = amf_decoder_->decode((char const*)rtmp_msg.payload.get(), rtmp_msg.length, 1);
     if (bytes_used < 0)
     {
         return false;
@@ -142,7 +142,7 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
 
     //继续解码
     bytes_used =
-        amf_decoder_->decode(rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used);
+        amf_decoder_->decode(rtmp_msg.payload.get() + bytes_used, rtmp_msg.length - bytes_used);
     if (method == "_result")
     {
         ret = HandleResult(rtmp_msg);
@@ -183,12 +183,12 @@ bool RtmpConnection::Connect()
     amf_encoder_->encodeObjects(objects);
     //更新状态
     state_ = START_CONNECT;
-    SendInvokeMsg(RTMP_CHUNK_INVOKE_ID, amf_encoder_->data(), amf_encoder_->size());
+    this->SendInvokeMsg(RTMP_CHUNK_INVOKE_ID, amf_encoder_->data(), amf_encoder_->size(), 0);
     qDebug() << "Connect";
     return true;
 }
 
-bool RtmpConnection::CretaeStream()
+bool RtmpConnection::CreateStream()
 {
     //编码AMF数据
     AmfObjects objects;
@@ -199,8 +199,8 @@ bool RtmpConnection::CretaeStream()
     amf_encoder_->encodeObjects(objects);
     //更新状态
     state_ = START_CREATE_STREAM;
-    SendInvokeMsg(RTMP_CHUNK_INVOKE_ID, amf_encoder_->data(), amf_encoder_->size());
-    qDebug() << "CretaeStream";
+    this->SendInvokeMsg(RTMP_CHUNK_INVOKE_ID, amf_encoder_->data(), amf_encoder_->size(), 0);
+    qDebug() << "CreateStream";
     return true;
 }
 
@@ -219,25 +219,24 @@ bool RtmpConnection::Publish()
 
     //更新状态
     state_ = START_PUBLISH;
-    SendInvokeMsg(RTMP_CHUNK_INVOKE_ID, amf_encoder_->data(), amf_encoder_->size());
+    this->SendInvokeMsg(
+        RTMP_CHUNK_INVOKE_ID, amf_encoder_->data(), amf_encoder_->size(), this->stream_id_);
     return true;
 }
 
 bool RtmpConnection::DeleteStream()
 {
-    //编码amf
-    AmfObjects objects;
-    amf_encoder_->reset();
+    this->amf_encoder_->reset();
+    this->amf_encoder_->encodeString("deleteStream", 12);
+    this->amf_encoder_->encodeNumber(0);
+    AmfObjects objects{};
+    this->amf_encoder_->encodeObjects(objects);
+    this->amf_encoder_->encodeNumber(this->stream_id_);
 
-    amf_encoder_->encodeString("DeleteStream", 12);
-    amf_encoder_->encodeNumber((double)++number_);
-    amf_encoder_->encodeObjects(objects);
-    amf_encoder_->encodeNumber(stream_id_);
-
-    //更新状态
-    state_ = START_DELETE_STREAM;
-    SendInvokeMsg(RTMP_CHUNK_INVOKE_ID, amf_encoder_->data(), amf_encoder_->size());
-    return true;
+    // 连接级消息头用 0，待删除的流 ID 由 AMF 参数给出。
+    this->state_ = START_DELETE_STREAM;
+    return this->SendInvokeMsg(
+        RTMP_CHUNK_INVOKE_ID, this->amf_encoder_->data(), this->amf_encoder_->size(), 0);
 }
 
 bool RtmpConnection::HandleResult(RtmpMessage& rtmp_msg)
@@ -253,7 +252,7 @@ bool RtmpConnection::HandleResult(RtmpMessage& rtmp_msg)
             if (amfObj.amf_string == "NetConnection.Connect.Success")
             {
                 qDebug() << "START_CONNECT";
-                CretaeStream();
+                CreateStream();
                 ret = true;
             }
         }
@@ -275,7 +274,7 @@ bool RtmpConnection::HandleResult(RtmpMessage& rtmp_msg)
 
 bool RtmpConnection::HandleOnStatus(RtmpMessage& rtmp_msg)
 {
-    //onstatus 推流/删除流会得到服务器应答onStatus
+    // 处理发布结果及服务端可能额外发送的取消发布状态。
     bool ret = true;
 
     if (state_ == START_PUBLISH)
@@ -310,11 +309,11 @@ bool RtmpConnection::HandleOnStatus(RtmpMessage& rtmp_msg)
 }
 
 bool RtmpConnection::SendVideoData(uint64_t timestamp,
-                                   std::shared_ptr<char> playload,
-                                   uint32_t playload_size)
+                                   std::shared_ptr<char> payload,
+                                   uint32_t payload_size)
 {
     //发送视频数据
-    if (playload_size <= 0)
+    if (payload_size <= 0)
     {
         return false;
     }
@@ -323,19 +322,19 @@ bool RtmpConnection::SendVideoData(uint64_t timestamp,
     rtmp_msg.type_id = RTMP_VIDEO;
     rtmp_msg._timestamp = timestamp;
     rtmp_msg.stream_id = stream_id_;
-    rtmp_msg.playload = playload;
-    rtmp_msg.length = playload_size;
+    rtmp_msg.payload = payload;
+    rtmp_msg.length = payload_size;
     //发送
     SendRtmpChunks(RTMP_CHUNK_VIDEO_ID, rtmp_msg);
     return true;
 }
 
 bool RtmpConnection::SendAudioData(uint64_t timestamp,
-                                   std::shared_ptr<char> playload,
-                                   uint32_t playload_size)
+                                   std::shared_ptr<char> payload,
+                                   uint32_t payload_size)
 {
     //发送音频数据
-    if (playload_size <= 0)
+    if (payload_size <= 0)
     {
         return false;
     }
@@ -344,8 +343,8 @@ bool RtmpConnection::SendAudioData(uint64_t timestamp,
     rtmp_msg.type_id = RTMP_AUDIO;
     rtmp_msg._timestamp = timestamp;
     rtmp_msg.stream_id = stream_id_;
-    rtmp_msg.playload = playload;
-    rtmp_msg.length = playload_size;
+    rtmp_msg.payload = payload;
+    rtmp_msg.length = payload_size;
     //发送
     SendRtmpChunks(RTMP_CHUNK_AUDIO_ID, rtmp_msg);
     return true;
@@ -358,14 +357,15 @@ void RtmpConnection::SetChunkSize()
     WriteUint32BE(data.get(), max_chunk_size_);
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_SET_CHUNK_SIZE;
-    rtmp_msg.playload = data;
+    rtmp_msg.payload = data;
     rtmp_msg.length = 4;
     SendRtmpChunks(RTMP_CHUNK_CONTROL_ID, rtmp_msg);
 }
 
 bool RtmpConnection::SendInvokeMsg(uint32_t csid,
-                                   std::shared_ptr<char> playload,
-                                   uint32_t playload_size)
+                                   std::shared_ptr<char> payload,
+                                   uint32_t payload_size,
+                                   uint32_t _streamId)
 {
     if (this->IsClosed())
     {
@@ -375,16 +375,16 @@ bool RtmpConnection::SendInvokeMsg(uint32_t csid,
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_INVOKE;
     rtmp_msg.timestamp = 0;
-    rtmp_msg.stream_id = stream_id_;
-    rtmp_msg.playload = playload;
-    rtmp_msg.length = playload_size;
+    rtmp_msg.stream_id = _streamId;
+    rtmp_msg.payload = payload;
+    rtmp_msg.length = payload_size;
     SendRtmpChunks(csid, rtmp_msg);
     return true;
 }
 
 bool RtmpConnection::SendNotifyMsg(uint32_t csid,
-                                   std::shared_ptr<char> playload,
-                                   uint32_t playload_size)
+                                   std::shared_ptr<char> payload,
+                                   uint32_t payload_size)
 {
     if (this->IsClosed())
     {
@@ -395,8 +395,8 @@ bool RtmpConnection::SendNotifyMsg(uint32_t csid,
     rtmp_msg.type_id = RTMP_NOTIFY;
     rtmp_msg.timestamp = 0;
     rtmp_msg.stream_id = stream_id_;
-    rtmp_msg.playload = playload;
-    rtmp_msg.length = playload_size;
+    rtmp_msg.payload = payload;
+    rtmp_msg.length = payload_size;
     SendRtmpChunks(csid, rtmp_msg);
     return true;
 }

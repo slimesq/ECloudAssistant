@@ -1,4 +1,4 @@
-﻿#include "GDISreenScapture.h"
+﻿#include "GDIScreenCapture.h"
 //添加ffmpeg头文件
 extern "C"
 {
@@ -14,7 +14,7 @@ extern "C"
 
 GDIScreenCapture::GDIScreenCapture()
     : stop_(false),
-      is_initialzed_(false),
+      is_initialized_(false),
       frame_size_(0),
       rgba_frame_(nullptr),
       width_(0),
@@ -29,7 +29,7 @@ GDIScreenCapture::GDIScreenCapture()
 {
     //注册设备,使用gdi采集
     avdevice_register_all();
-    //创建frmae和packet
+    //创建frame和packet
     av_frame_ =
         std::shared_ptr<AVFrame>(av_frame_alloc(), [](AVFrame* ptr) { av_frame_free(&ptr); });
     av_packet_ =
@@ -53,7 +53,7 @@ quint32 GDIScreenCapture::GetHeight() const
 
 bool GDIScreenCapture::Init(qint64 display_index)
 {
-    if (is_initialzed_)
+    if (is_initialized_)
     {
         return true;
     }
@@ -132,7 +132,7 @@ bool GDIScreenCapture::Init(qint64 display_index)
 
     //初始化成功
     video_index_ = video_index;
-    is_initialzed_ = true;
+    is_initialized_ = true;
     //启动线程来去捕获视频流
     this->start();  //因为我们继承QThread，所有通过start可以去执行run
     return true;
@@ -140,7 +140,7 @@ bool GDIScreenCapture::Init(qint64 display_index)
 
 bool GDIScreenCapture::Close()
 {
-    if (is_initialzed_)
+    if (is_initialized_)
     {
         StopCapture();
     }
@@ -152,7 +152,7 @@ bool GDIScreenCapture::Close()
     }
     input_format_ = nullptr;
     video_index_ = -1;
-    is_initialzed_ = false;
+    is_initialized_ = false;
     stop_ = true;  //停掉线程
     return true;
 }
@@ -186,7 +186,7 @@ bool GDIScreenCapture::CaptureFrame(FrameContainer& rgba, quint32& width, quint3
 void GDIScreenCapture::run()
 {
     //线程 我们需要使用gdi来获取视频数据
-    if (is_initialzed_ && !stop_)
+    if (is_initialized_ && !stop_)
     {
         while (!stop_)
         {
@@ -199,7 +199,7 @@ void GDIScreenCapture::run()
 
 void GDIScreenCapture::StopCapture()
 {
-    if (is_initialzed_)
+    if (is_initialized_)
     {
         stop_ = true;
         if (this->isRunning())
@@ -247,7 +247,7 @@ bool GDIScreenCapture::Decode(AVFrame* av_frame, AVPacket* av_packet)
     }
     if (ret >= 0)
     {
-        //接收frmae
+        //接收frame
         ret = avcodec_receive_frame(codec_context_, av_frame);
         if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
         {
@@ -270,7 +270,7 @@ bool GDIScreenCapture::Decode(AVFrame* av_frame, AVPacket* av_packet)
             av_frame_unref(av_frame);
             return false;
         }
-        framPtr frameData{new uint8_t[frameSize], std::default_delete<uint8_t[]>{}};
+        framePtr frameData{new uint8_t[frameSize], std::default_delete<uint8_t[]>{}};
         // 按实际像素格式打包，移除源行的 padding，并支持负 linesize。
         int const copiedSize{av_image_copy_to_buffer(frameData.get(),
                                                     frameSize,

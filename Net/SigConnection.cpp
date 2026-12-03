@@ -76,7 +76,7 @@ void SigConnection::HandleMessage(BufferReader& buffer)
             doPlayStream(head);
             break;
         case CREATESTREAM:
-            doCtreatStream(head);
+            doCreateStream(head);
             break;
         case DELETESTREAM:
             doDeleteStream(head);
@@ -175,7 +175,7 @@ void SigConnection::doPlayStream(packet_head const* data)
             qDebug() << "开始播放流";
             if (startStreamCb_)
             {
-                startStreamCb_(QString::fromStdString(playStream->GetstreamAddres()));
+                startStreamCb_(QString::fromStdString(playStream->GetStreamAddress()));
             }
         }
         else
@@ -186,7 +186,7 @@ void SigConnection::doPlayStream(packet_head const* data)
     }
 }
 
-void SigConnection::doCtreatStream(packet_head const* data)
+void SigConnection::doCreateStream(packet_head const* data)
 {
     //创建流，由被控端来处理
     if (state_ == IDLE && type_ == CONTROLLED)
@@ -201,10 +201,10 @@ void SigConnection::doCtreatStream(packet_head const* data)
             if (startStreamCb_(streamAddr))
             {
                 //推流成功
-                reply.SetstreamAddres(streamAddr.toStdString());
+                reply.SetStreamAddress(streamAddr.toStdString());
                 reply.SetCode((ResultCode)0);
                 //发送
-                qDebug() << "streamaddr: " << reply.GetstreamAddres().c_str()
+                qDebug() << "streamaddr: " << reply.GetStreamAddress().c_str()
                          << "len: " << reply.len;
                 this->Send((char const*)&reply, reply.len);
                 state_ = PUSHER;

@@ -6,7 +6,7 @@ public:
     EpollTaskScheduler(int id = 0);
     virtual ~EpollTaskScheduler();
     void UpdateChannel(ChannelPtr channel);
-    void RmoveChannel(ChannelPtr& channel);
+    void RemoveChannel(ChannelPtr& channel);
     bool HandleEvent();
 
 protected:

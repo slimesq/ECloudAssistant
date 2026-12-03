@@ -24,7 +24,7 @@ protected:
     void HandleLoadLogin(LoginReply* data);
 
 private:
-    QLineEdit* acountEdit_;
+    QLineEdit* accountEdit_;
     QLineEdit* passwordEdit_;
     QPushButton* loginBtn_;
 

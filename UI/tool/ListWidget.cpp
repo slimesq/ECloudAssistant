@@ -29,7 +29,7 @@ void ListWidget::mousePressEvent(QMouseEvent* event)
         {
             int index = row(item);
             //发送信号
-            emit itemCliked(index);
+            emit itemClicked(index);
         }
         QListWidget::mousePressEvent(event);
     }

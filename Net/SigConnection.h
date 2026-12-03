@@ -66,7 +66,7 @@ private:
     qint32 obtainStream();
     void doJoin(packet_head const* data);
     void doPlayStream(packet_head const* data);
-    void doCtreatStream(packet_head const* data);
+    void doCreateStream(packet_head const* data);
     void doDeleteStream(packet_head const* data);
 
 private:

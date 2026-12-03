@@ -33,7 +33,7 @@ public:
 
     bool Handshake();
     bool Connect();
-    bool CretaeStream();
+    bool CreateStream();
     bool Publish();
     bool DeleteStream();
 
@@ -45,11 +45,14 @@ public:
     }
     void SetChunkSize();
 
-    bool SendInvokeMsg(uint32_t csid, std::shared_ptr<char> playload, uint32_t playload_size);
-    bool SendNotifyMsg(uint32_t csid, std::shared_ptr<char> playload, uint32_t playload_size);
+    bool SendInvokeMsg(uint32_t csid,
+                       std::shared_ptr<char> payload,
+                       uint32_t payload_size,
+                       uint32_t _streamId);
+    bool SendNotifyMsg(uint32_t csid, std::shared_ptr<char> payload, uint32_t payload_size);
     bool IsKeyFrame(std::shared_ptr<char> data, uint32_t size);
-    bool SendVideoData(uint64_t timestamp, std::shared_ptr<char> playload, uint32_t playload_size);
-    bool SendAudioData(uint64_t timestamp, std::shared_ptr<char> playload, uint32_t playload_size);
+    bool SendVideoData(uint64_t timestamp, std::shared_ptr<char> payload, uint32_t payload_size);
+    bool SendAudioData(uint64_t timestamp, std::shared_ptr<char> payload, uint32_t payload_size);
     void SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg);
 
 private:

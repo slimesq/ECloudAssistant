@@ -1,4 +1,4 @@
-﻿#include "H264Paraser.h"
+﻿#include "H264Parser.h"
 
 namespace
 {
@@ -15,11 +15,11 @@ uint8_t const* findStartCode(uint8_t const* _begin, uint8_t const* _end)
 }
 }  // namespace
 
-H264Paraser::H264Paraser()
+H264Parser::H264Parser()
 {
 }
 
-H264Paraser::Nal H264Paraser::findNal(uint8_t const* _data, uint32_t _size)
+H264Parser::Nal H264Parser::findNal(uint8_t const* _data, uint32_t _size)
 {
     if (!_data || _size < 4)
     {

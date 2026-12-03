@@ -16,7 +16,7 @@ ListInfoWgt::ListInfoWgt(QWidget* parent) : QWidget{parent}
     userBtn_->setObjectName("user_Btn");
     listWgt_->setObjectName("listWidget");
 
-    connect(listWgt_, &ListWidget::itemCliked, this, &ListInfoWgt::HandleItemSelect);
+    connect(listWgt_, &ListWidget::itemClicked, this, &ListInfoWgt::HandleItemSelect);
 
     connect(userBtn_, &QPushButton::clicked, this, [this]() {
         emit sig_Select(0);

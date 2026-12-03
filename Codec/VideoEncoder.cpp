@@ -30,7 +30,7 @@ VideoEncoder::~VideoEncoder()
 bool VideoEncoder::Open(AVConfig& video_config)
 {
     //初始化
-    if (is_initialzed_)
+    if (is_initialized_)
     {
         Close();
     }
@@ -82,7 +82,7 @@ bool VideoEncoder::Open(AVConfig& video_config)
 
     width_ = config_.video.width;
     height_ = config_.video.height;
-    is_initialzed_ = true;
+    is_initialized_ = true;
     return true;
 }
 
@@ -91,7 +91,7 @@ void VideoEncoder::Close()
     width_ = 0;
     height_ = 0;
     pts_ = 0;
-    is_initialzed_ = false;
+    is_initialized_ = false;
     if (converter_)
     {
         converter_->Close();
@@ -104,7 +104,7 @@ AVPacketPtr VideoEncoder::Encode(
     quint8 const* data, quint32 width, quint32 height, quint32 data_size, qint64 pts)
 {
     //开始编码
-    if (!is_initialzed_)
+    if (!is_initialized_)
     {
         return nullptr;
     }

@@ -1,4 +1,4 @@
-#include "EpoolTaskScheduler.h"
+#include "EpollTaskScheduler.h"
 #include <sys/epoll.h>
 #include <errno.h>
 #include <iostream>
@@ -39,7 +39,7 @@ void EpollTaskScheduler::UpdateChannel(ChannelPtr channel)
     }
 }
 
-void EpollTaskScheduler::RmoveChannel(ChannelPtr& channel)
+void EpollTaskScheduler::RemoveChannel(ChannelPtr& channel)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     int fd = channel->GetSocket();

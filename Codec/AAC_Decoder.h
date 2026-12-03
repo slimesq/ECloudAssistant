@@ -12,7 +12,7 @@ public:
     AAC_Decoder(AAC_Decoder const&) = delete;
     AAC_Decoder& operator=(AAC_Decoder const&) = delete;
     ~AAC_Decoder();
-    int Open(AVCodecParameters const* codecParamer);
+    int Open(AVCodecParameters const* codecParameters);
     inline void put_packet(AVPacketPtr const packet)
     {
         audio_queue_.push(packet);

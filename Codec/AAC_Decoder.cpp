@@ -11,16 +11,16 @@ AAC_Decoder::~AAC_Decoder()
     Close();
 }
 
-int AAC_Decoder::Open(AVCodecParameters const* codecParamer)
+int AAC_Decoder::Open(AVCodecParameters const* codecParameters)
 {
-    //初始化解码器，通过codecParamer解码参数来去初始化
-    if (is_initial_ || !codecParamer)
+    //初始化解码器，通过codecParameters解码参数来去初始化
+    if (is_initial_ || !codecParameters)
     {
         return -1;
     }
 
     //创建解码器
-    codec_ = const_cast<AVCodec*>(avcodec_find_decoder(codecParamer->codec_id));
+    codec_ = const_cast<AVCodec*>(avcodec_find_decoder(codecParameters->codec_id));
     if (!codec_)
     {
         return -1;
@@ -28,8 +28,8 @@ int AAC_Decoder::Open(AVCodecParameters const* codecParamer)
 
     //我们去创建一个解码器上下文
     codecCtx_ = avcodec_alloc_context3(codec_);
-    //复制这个解码器参数 codecParamer->codecCtx_
-    if (avcodec_parameters_to_context(codecCtx_, codecParamer) < 0)  //赋值失败
+    //复制这个解码器参数 codecParameters->codecCtx_
+    if (avcodec_parameters_to_context(codecCtx_, codecParameters) < 0)  //赋值失败
     {
         return -1;
     }

@@ -1,8 +1,8 @@
 ﻿#include "TcpConnection.h"
 #include "Channel.h"
 
-TcpConnection::TcpConnection(TaskScheduler* task_schduler, int sockfd)
-    : task_schduler_(task_schduler),
+TcpConnection::TcpConnection(TaskScheduler* task_scheduler, int sockfd)
+    : task_scheduler_(task_scheduler),
       read_buffer_(new BufferReader()),
       write_buffer_(new BufferWriter(500)),
       channel_(new Channel(sockfd))
@@ -19,7 +19,7 @@ TcpConnection::TcpConnection(TaskScheduler* task_schduler, int sockfd)
     SocketUtil::SetKeepAlive(sockfd);
 
     channel_->EnableReading();
-    task_schduler_->UpdateChannel(channel_);
+    task_scheduler_->UpdateChannel(channel_);
 }
 
 TcpConnection::~TcpConnection()
@@ -123,13 +123,13 @@ void TcpConnection::HandleWrite()
         if (channel_->IsWriting())
         {
             channel_->DisableWriting();
-            task_schduler_->UpdateChannel(channel_);
+            task_scheduler_->UpdateChannel(channel_);
         }
     }
     else if (!channel_->IsWriting())
     {
         channel_->EnableWriting();
-        task_schduler_->UpdateChannel(channel_);
+        task_scheduler_->UpdateChannel(channel_);
     }
     mutex_.unlock();
 }
@@ -151,7 +151,7 @@ void TcpConnection::Close()
     if (!is_closed_)
     {
         is_closed_ = true;
-        task_schduler_->RmoveChannel(channel_);
+        task_scheduler_->RemoveChannel(channel_);
         if (closeCb_)
         {
             closeCb_(shared_from_this());

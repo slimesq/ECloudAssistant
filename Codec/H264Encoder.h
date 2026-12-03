@@ -13,7 +13,7 @@ public:
     ~H264Encoder();
 
 public:
-    bool OPen(qint32 width, qint32 height, qint32 framerate, qint32 bitrate, qint32 format);
+    bool Open(qint32 width, qint32 height, qint32 framerate, qint32 bitrate, qint32 format);
     void Close();
     qint32 Encode(quint8* rgba_buffer,
                   quint32 width,

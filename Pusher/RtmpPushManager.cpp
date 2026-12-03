@@ -1,9 +1,9 @@
 ﻿#include "RtmpPushManager.h"
 #include "AAC_Encoder.h"
 #include "AudioCapture.h"
-#include "GDISreenScapture.h"
+#include "GDIScreenCapture.h"
 #include "H264Encoder.h"
-#include "H264Paraser.h"
+#include "H264Parser.h"
 
 RtmpPushManager::~RtmpPushManager()
 {
@@ -58,7 +58,7 @@ bool RtmpPushManager::Init()
 
     // 视频编码
     h264_encoder_.reset(new H264Encoder());
-    if (!h264_encoder_->OPen(2560,
+    if (!h264_encoder_->Open(2560,
                              1440,
                              30,
                              80000,
@@ -83,18 +83,18 @@ bool RtmpPushManager::Init()
     // 获取音频视频编码参数
     MediaInfo mediaInfo;
     uint8_t extradata[1024] = {0};
-    int extradatdSize = 0;
+    int extradataSize = 0;
 
     // 获取H264编码参数
-    extradatdSize = h264_encoder_->GetSequenceParams(extradata, 1024);
-    if (extradatdSize <= 0)
+    extradataSize = h264_encoder_->GetSequenceParams(extradata, 1024);
+    if (extradataSize <= 0)
     {
         return false;
     }
-    auto const* const videoConfigEnd{extradata + extradatdSize};
+    auto const* const videoConfigEnd{extradata + extradataSize};
     for (uint8_t const* next{extradata}; next < videoConfigEnd;)
     {
-        auto const nal{H264Paraser::findNal(next, static_cast<uint32_t>(videoConfigEnd - next))};
+        auto const nal{H264Parser::findNal(next, static_cast<uint32_t>(videoConfigEnd - next))};
         if (!nal.first)
         {
             break;
@@ -155,12 +155,12 @@ void RtmpPushManager::EncodeVideo()
 {
     // 我们控制发送速率 每30ms发送1张
     static Timestamp timeStamp;
-    uint32_t fameRate = 30;
+    uint32_t frameIntervalMs = 30;
     while (!exit_ && isConnect)
     {
         uint32_t elapsed = timeStamp.Elapsed();
         // 获取延迟时间
-        uint32_t delay = fameRate;
+        uint32_t delay = frameIntervalMs;
         if (elapsed > delay)
         {
             // 重置延迟
