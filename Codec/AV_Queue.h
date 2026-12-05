@@ -10,7 +10,7 @@ class AVList
 {
 public:
     AVList() = default;
-    explicit AVList(AVQueueMode mode) : mode_(mode)
+    explicit AVList(AVQueueMode mode, int capacity = 0) : mode_(mode), capacity_(capacity)
     {
     }
     ~AVList()
@@ -24,6 +24,10 @@ public:
         {
             tail_->value = value;
             return;
+        }
+        if (capacity_ > 0 && size_ >= capacity_)
+        {
+            removeFront();
         }
         Node* node = new Node(value);
         if (tail_)
@@ -46,19 +50,8 @@ public:
         {
             return false;
         }
-        Node* node = head_;
-        value = node->value;
-        head_ = head_->next;
-        if (head_)
-        {
-            head_->prev = nullptr;
-        }
-        else
-        {
-            tail_ = nullptr;
-        }
-        delete node;
-        --size_;
+        value = head_->value;
+        removeFront();
         return true;
     }
 
@@ -97,7 +90,24 @@ private:
     };
 
 private:
+    void removeFront()
+    {
+        Node* node = head_;
+        head_ = node->next;
+        if (head_)
+        {
+            head_->prev = nullptr;
+        }
+        else
+        {
+            tail_ = nullptr;
+        }
+        delete node;
+        --size_;
+    }
+
     const AVQueueMode mode_ = AVQueueMode::Fifo;
+    const int capacity_ = 0;
     Node* head_ = nullptr;
     Node* tail_ = nullptr;
     int size_ = 0;
@@ -109,7 +119,7 @@ class AVQueue
 {
 public:
     AVQueue() = default;
-    explicit AVQueue(AVQueueMode mode) : queue_(mode)
+    explicit AVQueue(AVQueueMode mode, int capacity = 0) : queue_(mode, capacity)
     {
     }
     void push(T packet)

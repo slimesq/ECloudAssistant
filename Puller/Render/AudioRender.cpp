@@ -11,20 +11,7 @@ AudioRender::AudioRender()
 
 AudioRender::~AudioRender()
 {
-}
-
-int AudioRender::AvailableBytes()
-{
-    //获取pcm大小
-    if (!audioOut_)
-    {
-        return -1;
-    }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    return audioOut_->bytesFree();
-#else
-    return audioOut_->bytesFree() - audioOut_->periodSize();
-#endif
+    delete audioOut_;
 }
 
 bool AudioRender::InitAudio(int nChannels, int SampleRate, int nSampleSize)
@@ -34,8 +21,6 @@ bool AudioRender::InitAudio(int nChannels, int SampleRate, int nSampleSize)
     {
         return true;
     }
-
-    nSampleSize_ = nSampleSize;
 
     //设置格式
     audioFmt_.setChannelCount(nChannels);
@@ -52,8 +37,9 @@ bool AudioRender::InitAudio(int nChannels, int SampleRate, int nSampleSize)
 #else
     audioOut_ = new QAudioOutput(audioFmt_);
 #endif
-    //设置缓冲区大小
-    audioOut_->setBufferSize(409600);
+    // 避免一时积压后继续播放数秒前的声音。
+    constexpr qint64 bufferDurationUs = 100'000;
+    audioOut_->setBufferSize(audioFmt_.bytesForDuration(bufferDurationUs));
     //设置音量
     audioOut_->setVolume(volume_ / 100.0);
     //创建接入设备
@@ -62,18 +48,23 @@ bool AudioRender::InitAudio(int nChannels, int SampleRate, int nSampleSize)
     return true;
 }
 
-void AudioRender::Write(AVFramePtr frame)
+bool AudioRender::Write(AVFramePtr const& frame, qint64& offset)
 {
-    //播放音频
-    if (device_ && audioOut_ && nSampleSize_ != -1)
+    const qint64 total = audioFmt_.bytesForFrames(frame->nb_samples);
+    if (!device_ || offset >= total)
     {
-        //获取frame数据
-        QByteArray audioData(
-            reinterpret_cast<char*>(frame->data[0]),
-            (frame->nb_samples * frame->ch_layout.nb_channels) * (nSampleSize_ / 8));
-        //开始播放
-        device_->write(audioData.data(), audioData.size());
-        //释放这个frame
-        av_frame_unref(frame.get());
+        return true;
     }
+    const qint64 bytes = qMin<qint64>(total - offset, audioOut_->bytesFree());
+    if (bytes <= 0)
+    {
+        return false;
+    }
+    const qint64 written = device_->write(reinterpret_cast<char const*>(frame->data[0]) + offset, bytes);
+    if (written < 0)
+    {
+        return true;
+    }
+    offset += written;
+    return offset == total;
 }

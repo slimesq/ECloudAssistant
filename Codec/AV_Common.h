@@ -49,7 +49,8 @@ public:
     AVRational audio_dst_timebase;
     AVSampleFormat audio_fmt;
     double audioDuration;
-    AVQueue<AVFramePtr> audio_queue_;
+    // 限制待播放的 PCM，积压时优先播放较新的数据。
+    AVQueue<AVFramePtr> audio_queue_{AVQueueMode::Fifo, 4};
     //视频相关参数
     int32_t video_width;
     int32_t video_height;

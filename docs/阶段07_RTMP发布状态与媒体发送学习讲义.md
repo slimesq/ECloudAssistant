@@ -143,16 +143,16 @@ publish：本实现事务号 3，消息头中的流 ID 为 7，CSID 为 3
 
 ### 4.1 发布成功应答打开媒体发送入口
 
-`RtmpConnection::HandleOnStatus()` 收到 `NetStream.Publish.Start` 后设置原子标志 `is_publishing_`。音视频编码线程通过 `IsPublishing()` 读取它：
+`RtmpConnection::HandleOnStatus()` 收到 `NetStream.Publish.Start` 后设置原子标志 `is_publishing_`。视频主流程在编码前检查发布状态和待写队列：
 
 ```text
 OpenUrl 发起握手后返回，管理器启动编码线程
-  → 等待发布应答时，编码产生的数据跳过发送
-  → 收到 NetStream.Publish.Start，is_publishing_ = true
-  → 等待首个含 IDR 的视频包
+  → EncodeVideo 取得采集帧，调用 CanSendMedia()
+  → 连接已获准发布、仍然打开且待写消息少于 3 条时，才编码该帧
+  → PushVideoFrame 检查编码结果中是否含有首个 IDR
 ```
 
-TCP 连接成功后 `IsConnected()` 就可能为 true。两个媒体提交入口都会单独检查发布状态，等待期间生成的数据直接跳过。若第一个 IDR 恰好在应答前被跳过，发布确认后要等后续含 IDR 的视频包。
+TCP 连接成功后 `IsConnected()` 就可能为 true。视频未通过上述检查时跳过本次采集帧。直接调用 `PushVideoFrame()` 提交已编码数据时，该入口仍会检查发布状态。音频由 `EncodeAudio()` 先编码，再由 `PushAudioFrame()` 检查发送条件。
 
 ### 4.2 首个 IDR 与音视频配置的提交顺序
 
@@ -160,14 +160,14 @@ TCP 连接成功后 `IsConnected()` 就可能为 true。两个媒体提交入口
 
 ```text
 SendVideoData(0, AVC 配置)
-  → SendAudioData(0, AAC 配置)
+  → 若有 AAC 配置，SendAudioData(0, AAC 配置)
   → SendVideoData(当前毫秒时间戳, 本次含 IDR 的视频数据)
   → 该调用返回 true 时，Publisher.has_key_frame_ = true
 ```
 
-普通 AAC 发送同时要求已发布、音频编码类型为 AAC，以及 `has_key_frame_` 为 true。两次配置发送的返回值没有被检查；发送 IDR 的 `SendVideoData()` 调用也没有报告分块或 TCP 入队结果。要确认配置和首帧实际可用，还需核对接收端的媒体分发与播放。
+任一配置提交失败，`PushVideoFrame()` 就返回 `-1`。视频数据提交失败也返回 `-1`，并将 `has_key_frame_` 置为 false，等后续 IDR 再发配置。普通 AAC 要等到 `CanSendMedia()` 通过、编码类型为 AAC 且首个 IDR 已成功提交才会发送。这里的成功表示本地分块和发送路径接受了数据，接收端播放仍需另行确认。
 
-首个 IDR 之前，不含 IDR 的有效视频包和普通 AAC 都跳过提交并返回 0，被跳过的数据不会补发。`PushVideoFrame()` 调用 `SendVideoData()` 后也返回 0，所以还需观察发送调用才能区分本次有没有提交。
+首个 IDR 之前，不含 IDR 的有效视频包和普通 AAC 都跳过提交并返回 0，被跳过的数据不会补发。成功提交视频也返回 0，调试时可在 `SendVideoData()` 处区分这两条路径。
 
 这里说的是 **Publisher 的成员**；`RtmpConnection` 中另有同名字段，未负责这条门槛。
 
@@ -325,12 +325,12 @@ CSID | 时间      | 长度300    | 类型20 | 流ID1，小端
   → Publisher 复制编码字节，组成媒体 payload
   → RtmpMessage 共享持有 payload
   → CreateChunk 复制到独立 Chunk 数组
-  → Send(buffer.get(), size)
-  → BufferWriter 的 char const* 入口再次复制入队
+  → Send(buffer, size)
+  → BufferWriter::Append 复制 shared_ptr 入队，与调用方共享同一块 Chunk 数组
   → 立即尝试发送，未完成则等可写续发
 ```
 
-因此局部 Chunk 数组结束后，队列仍保存自己的字节副本。AMF 的 `data()` 虽共享内部缓冲、`reset()` 只重置索引，但当前命令会先同步复制到 Chunk 和 TCP 队列，下一次 reset 不会改写已经入队的副本。
+发送函数返回后，队列仍持有待写的 Chunk 数组。AMF 命令在 `CreateChunk()` 内已经从编码器缓冲复制到这块独立数组，下一次 AMF `reset()` 可以复用编码器缓冲。
 
 AVC 与 AAC 配置的负载都用 `new char[]` 分配，并为 `shared_ptr<char>` 指定 `std::default_delete<char[]>`。最后一个引用释放时，删除器会调用 `delete[]`。
 

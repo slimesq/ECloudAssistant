@@ -17,15 +17,11 @@ public:
     {
         return is_initialized_;
     }
-    //获取缓冲区pcm大小
-    int AvailableBytes();
     bool InitAudio(int nChannels, int SampleRate, int nSampleSize);
-    //播放音频
-    void Write(AVFramePtr frame);
+    bool Write(AVFramePtr const& frame, qint64& offset);
 
 private:
     bool is_initialized_ = false;
-    int nSampleSize_ = -1;
     int volume_ = 50;
     //接入设备
     QAudioFormat audioFmt_;

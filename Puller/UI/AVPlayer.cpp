@@ -103,19 +103,17 @@ bool AVPlayer::Connect(QString ip, uint16_t port, QString code)
 
 void AVPlayer::audioPlay()
 {
-    //音频播放，从这个音频帧队列来取pcm去播放
-    AVFramePtr frame = nullptr;
+    AVFramePtr frame;
+    qint64 offset = 0;
     while (!stop_ && avDEMuxer_ && avContext_)
     {
-        //判断音频播放大小
-        if (!AvailableBytes() || avContext_->audio_queue_.empty())
+        if ((!frame && !avContext_->audio_queue_.pop(frame)) || !Write(frame, offset))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
-        //pop
-        avContext_->audio_queue_.pop(frame);
-        Write(frame);
+        frame.reset();
+        offset = 0;
     }
 }
 
