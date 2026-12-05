@@ -93,3 +93,41 @@ target_link_libraries(ECloudAssistant PRIVATE
 if(QT_VERSION_MAJOR EQUAL 6)
     target_link_libraries(ECloudAssistant PRIVATE Qt6::OpenGLWidgets)
 endif()
+
+# Use the runtime files that belong to the linked FFmpeg SDK.
+get_filename_component(FFMPEG_LIBRARY_DIR "${FFMPEG_AVCODEC_LIBRARY}" DIRECTORY)
+file(GLOB FFMPEG_RUNTIME_DLLS LIST_DIRECTORIES false "${FFMPEG_LIBRARY_DIR}/../bin/*.dll")
+if(NOT FFMPEG_RUNTIME_DLLS)
+    file(GLOB FFMPEG_RUNTIME_DLLS LIST_DIRECTORIES false "${FFMPEG_LIBRARY_DIR}/*.dll")
+endif()
+
+if(TARGET Qt${QT_VERSION_MAJOR}::qmake)
+    get_target_property(QT_QMAKE_PATH Qt${QT_VERSION_MAJOR}::qmake IMPORTED_LOCATION)
+    get_filename_component(QT_BIN_DIR "${QT_QMAKE_PATH}" DIRECTORY)
+    find_program(QT_WINDEPLOYQT NAMES windeployqt
+        HINTS "${QT_BIN_DIR}" NO_DEFAULT_PATH NO_CACHE)
+endif()
+
+if(QT_WINDEPLOYQT)
+    set(QT_DEPLOY_OPTIONS "$<IF:$<CONFIG:Debug>,--debug,--release>"
+        "$<IF:$<CONFIG:Debug>,--compiler-runtime,--no-compiler-runtime>")
+    if(FFMPEG_RUNTIME_DLLS AND QT_VERSION_MAJOR EQUAL 6 AND Qt6_VERSION VERSION_GREATER_EQUAL "6.7")
+        list(APPEND QT_DEPLOY_OPTIONS --no-ffmpeg)
+    endif()
+    add_custom_command(TARGET ECloudAssistant POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:${QT_BIN_DIR}"
+            "${QT_WINDEPLOYQT}" ${QT_DEPLOY_OPTIONS} "$<TARGET_FILE:ECloudAssistant>"
+        COMMENT "Deploying Qt runtime and plugins beside ECloudAssistant"
+        VERBATIM)
+else()
+    message(WARNING "windeployqt was not found in the selected Qt SDK. Qt runtime deployment is unavailable.")
+endif()
+
+if(FFMPEG_RUNTIME_DLLS)
+    # Keep the linked SDK's DLLs when Qt also supplies a file of the same name.
+    add_custom_command(TARGET ECloudAssistant POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            ${FFMPEG_RUNTIME_DLLS} "$<TARGET_FILE_DIR:ECloudAssistant>"
+        COMMENT "Deploying FFmpeg runtime beside ECloudAssistant"
+        VERBATIM)
+endif()
