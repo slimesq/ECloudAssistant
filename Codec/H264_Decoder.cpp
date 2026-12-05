@@ -1,6 +1,5 @@
 ﻿#include "H264_Decoder.h"
 #include "VideoConvert.h"
-#include <utility>
 
 H264_Decoder::H264_Decoder(AVContext* ac, QObject* parent) : QThread(parent), avContext_(ac)
 {
@@ -76,57 +75,18 @@ void H264_Decoder::Close()
     }
 }
 
-bool H264_Decoder::isFull()
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return packets_.size() >= maxQueuedPackets;
-}
-
-void H264_Decoder::put_packet(AVPacketPtr packet)
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (packets_.size() >= maxQueuedPackets)
-    {
-        packets_.clear();
-        waitingForKeyFrame_ = true;
-    }
-    // 丢弃积压后，预测帧缺少参考帧，必须等到下一个关键帧才能恢复解码。
-    if (waitingForKeyFrame_ && (!packet || !(packet->flags & AV_PKT_FLAG_KEY)))
-    {
-        return;
-    }
-    packets_.push_back({std::move(packet), waitingForKeyFrame_});
-    waitingForKeyFrame_ = false;
-}
-
-bool H264_Decoder::takePacket(QueuedPacket& next)
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (packets_.empty())
-    {
-        return false;
-    }
-    next = std::move(packets_.front());
-    packets_.pop_front();
-    return true;
-}
-
 void H264_Decoder::run()
 {
     //解码线程
-    QueuedPacket next;
+    AVPacketPtr packet;
     while (!quit_ && videoConver_)
     {
-        if (!takePacket(next))
+        if (!video_queue_.pop(packet))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
-        if (next.flushBeforeDecode)
-        {
-            avcodec_flush_buffers(codecCtx_);
-        }
-        if (avcodec_send_packet(codecCtx_, next.packet.get()))
+        if (avcodec_send_packet(codecCtx_, packet.get()))
         {
             //如果是不为0，erro
             break;

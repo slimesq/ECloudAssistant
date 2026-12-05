@@ -61,7 +61,7 @@ bool RtmpPushManager::Init()
     const auto width = screen_Capture_->GetWidth();
     const auto height = screen_Capture_->GetHeight();
     const auto pixels = static_cast<quint64>(width) * height;
-    const auto bitrateKbps = static_cast<qint32>(std::clamp<quint64>(pixels / 500, 1500, 6000));
+    const auto bitrateKbps = static_cast<qint32>(std::clamp<quint64>(pixels / 200, 2500, 24000));
     h264_encoder_.reset(new H264Encoder());
     if (!h264_encoder_->Open(width,
                              height,
