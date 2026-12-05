@@ -11,6 +11,7 @@ extern "C"
 #include <QDebug>
 #include <chrono>
 #include <thread>
+#include <utility>
 #include <windows.h>
 
 GDIScreenCapture::GDIScreenCapture()
@@ -50,6 +51,11 @@ quint32 GDIScreenCapture::GetWidth() const
 quint32 GDIScreenCapture::GetHeight() const
 {
     return height_;
+}
+
+quint32 GDIScreenCapture::GetFrameRate() const
+{
+    return static_cast<quint32>(framerate_);
 }
 
 bool GDIScreenCapture::Init(qint64 display_index)
@@ -185,40 +191,34 @@ bool GDIScreenCapture::Close()
 
 bool GDIScreenCapture::CaptureFrame(FrameContainer& rgba, quint32& width, quint32& height)
 {
-    //捕获视频帧
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (stop_)
-    {
-        rgba.clear();
-    }
-
-    if (rgba_frame_ == nullptr || frame_size_ == 0)  //帧错误
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!frameReady_.wait_for(lock, std::chrono::milliseconds(50),
+                              [this]() { return stop_ || rgba_frame_; }) || stop_)
     {
         rgba.clear();
         return false;
     }
-    if (rgba.capacity() < frame_size_)
-    {
-        //扩容
-        rgba.reserve(frame_size_);
-    }
-    //拷贝帧数据
-    rgba.assign(rgba_frame_.get(), rgba_frame_.get() + frame_size_);
+
+    auto frame = std::move(rgba_frame_);
+    const auto frameSize = frame_size_;
     width = width_;
     height = height_;
+    lock.unlock();
+    rgba.assign(frame.get(), frame.get() + frameSize);
     return true;
 }
 
 void GDIScreenCapture::run()
 {
-    //线程 我们需要使用gdi来获取视频数据
     if (is_initialized_ && !stop_)
     {
         while (!stop_)
         {
-            //每秒25张
-            std::this_thread::sleep_for(std::chrono::milliseconds(1000 / framerate_));
-            GetOneFrame();
+            // gdigrab 按配置的帧率等待下一次采集。
+            if (!GetOneFrame())
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
         }
     }
 }
@@ -227,7 +227,11 @@ void GDIScreenCapture::StopCapture()
 {
     if (is_initialized_)
     {
-        stop_ = true;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stop_ = true;
+        }
+        frameReady_.notify_all();
         if (this->isRunning())
         {
             this->quit();
@@ -312,9 +316,12 @@ bool GDIScreenCapture::Decode(AVFrame* av_frame, AVPacket* av_packet)
             av_frame_unref(av_frame);
             return false;
         }
-        std::lock_guard<std::mutex> lock{this->mutex_};
-        this->frame_size_ = static_cast<quint32>(copiedSize);
-        this->rgba_frame_ = frameData;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            frame_size_ = static_cast<quint32>(copiedSize);
+            rgba_frame_ = std::move(frameData);
+        }
+        frameReady_.notify_one();
         av_frame_unref(av_frame);
     }
     return true;

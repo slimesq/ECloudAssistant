@@ -9,9 +9,7 @@
 #include <QKeyEvent>
 #include "defin.h"
 #include <QResizeEvent>
-
-//注册信号
-Q_DECLARE_METATYPE(AVFramePtr)
+#include <utility>
 
 AVPlayer::~AVPlayer()
 {
@@ -42,8 +40,13 @@ void AVPlayer::Init()
     this->avDEMuxer_.reset(new AVDEMuxer{this->avContext_.get()});
     //初始化这个音频播放器
     this->InitAudio(2, 44100, 16);
-    //绑定信号与槽 去播放视频
-    connect(this, &AVPlayer::sig_repaint, this, &OpenGLRender::Repaint, Qt::QueuedConnection);
+    connect(this, &AVPlayer::sig_repaint, this, [this]() {
+        auto frame = std::atomic_exchange(&pendingVideoFrame_, AVFramePtr{});
+        if (frame && !stop_)
+        {
+            Repaint(std::move(frame));
+        }
+    }, Qt::QueuedConnection);
 }
 
 void AVPlayer::Close()
@@ -61,6 +64,7 @@ void AVPlayer::Close()
         videoThread_.reset();
         videoThread_ = nullptr;
     }
+    std::atomic_store(&pendingVideoFrame_, AVFramePtr{});
     this->avDEMuxer_.reset();
     this->avContext_.reset();
 }
@@ -121,14 +125,16 @@ void AVPlayer::videoPlay()
     AVFramePtr frame = nullptr;
     while (!stop_ && avDEMuxer_ && avContext_)
     {
-        if (avContext_->video_queue_.empty())
+        if (!avContext_->video_queue_.pop(frame))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
-        //pop
-        avContext_->video_queue_.pop(frame);
-        sig_repaint(frame);
+        // GUI 忙时更新待绘帧，已有通知会取走最新帧。
+        if (!std::atomic_exchange(&pendingVideoFrame_, std::move(frame)))
+        {
+            emit sig_repaint();
+        }
     }
 }
 

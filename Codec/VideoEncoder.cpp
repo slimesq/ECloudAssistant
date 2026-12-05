@@ -58,7 +58,7 @@ bool VideoEncoder::Open(AVConfig& video_config)
     codecContext_->height = config_.video.height;
     codecContext_->time_base = {1, (qint32)config_.video.framerate};  //帧率倒数
     codecContext_->framerate = {(qint32)config_.video.framerate, 1};
-    codecContext_->gop_size = 30;
+    codecContext_->gop_size = config_.video.gop;
     codecContext_->max_b_frames = 0;  //降低延迟
     codecContext_->pix_fmt = AV_PIX_FMT_YUV420P;
     codecContext_->bit_rate = config_.video.bitrate;
@@ -66,9 +66,8 @@ bool VideoEncoder::Open(AVConfig& video_config)
     codecContext_->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
 
     //还需要加上参数，降低编码延迟
-    codecContext_->rc_min_rate = config_.video.bitrate;
     codecContext_->rc_max_rate = config_.video.bitrate;
-    codecContext_->rc_buffer_size = config_.video.bitrate;
+    codecContext_->rc_buffer_size = config_.video.bitrate / 4;
     //设置字典
     av_opt_set(codecContext_->priv_data, "tune", "zerolatency", 0);  //极速编码
     av_opt_set(codecContext_->priv_data, "preset", "ultrafast", 0);  //极速编码

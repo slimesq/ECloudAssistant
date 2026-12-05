@@ -17,6 +17,7 @@ public:
     int PushAudioFrame(uint8_t* data, uint32_t size);
     void Close();
     bool IsConnected();
+    bool CanSendMedia() const;
 
 private:
     RtmpPublisher(EventLoop* event_loop);

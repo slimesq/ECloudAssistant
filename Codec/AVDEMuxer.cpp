@@ -2,35 +2,19 @@
 #include "H264_Decoder.h"
 #include "AAC_Decoder.h"
 
-AVDEMuxer::AVDEMuxer(AVContext* ac) : avContext_(ac), avDict_(nullptr), readthread_(nullptr)
+AVDEMuxer::AVDEMuxer(AVContext* ac) : avContext_(ac)
 {
     aacDecoder_.reset(new AAC_Decoder(avContext_));
     h264Decoder_.reset(new H264_Decoder(avContext_));
-    //设置字典
-    //    av_dict_set(&avDict_,"stimeout","1000000",0);
-    //    av_dict_set(&avDict_,"analyzeduration","0",0);//设为0可以快速播放
-    //    av_dict_set(&avDict_,"fflags","nobuffer",0);//可以快速播放
-    //    av_dict_set(&avDict_,"flags","low_delay",0);//无延迟
-    //    av_dict_set(&avDict_,"tune","zerolatency",0);//零延迟
-
-    av_dict_set(&avDict_, "stimeout", "1000000", 0);
-    av_dict_set(&avDict_, "analyzeduration", "0", 0);
-    av_dict_set(&avDict_, "max_analyze_duration", "10", 0);
-    av_dict_set(&avDict_, "fflags", "nobuffer", 0);
-    av_dict_set(&avDict_, "flags", "low_delay", 0);
-    av_dict_set(&avDict_, "tune", "zerolatency", 0);
-    av_dict_set(&avDict_, "reconnect", "0", 0);
-    av_dict_set(&avDict_, "reconnect_streamed", "0", 0);
-    av_dict_set(&avDict_, "reconnect_delay_max", "5", 0);
-
-    //创建这个封装格式上下文
     pFormatCtx_ = avformat_alloc_context();
-    //设置参数
-    pFormatCtx_->max_ts_probe = 50;
-    pFormatCtx_->probesize = 500000;
-    pFormatCtx_->interrupt_callback.callback = InterruptFunction;  //通过这个回调函数来去退出
+    if (!pFormatCtx_)
+    {
+        return;
+    }
+    pFormatCtx_->probesize = 500'000;
+    pFormatCtx_->interrupt_callback.callback = InterruptFunction;
     pFormatCtx_->interrupt_callback.opaque = this;
-    pFormatCtx_->flags |= AVFMT_FLAG_DISCARD_CORRUPT;  //加速
+    pFormatCtx_->flags |= AVFMT_FLAG_DISCARD_CORRUPT;
 }
 
 AVDEMuxer::~AVDEMuxer()
@@ -59,7 +43,6 @@ void AVDEMuxer::Close()
             readthread_ = nullptr;
         }
     }
-    av_dict_free(&this->avDict_);
     //释放这个封装格式上下文
     if (pFormatCtx_)
     {
@@ -117,8 +100,16 @@ void AVDEMuxer::FetchStream(std::string const& path)
 
 bool AVDEMuxer::FetchStreamInfo(std::string const& path)
 {
-    //获取流信息
-    if (avformat_open_input(&pFormatCtx_, path.c_str(), nullptr, &avDict_) != 0)
+    if (!pFormatCtx_)
+    {
+        return false;
+    }
+    if (path.rfind("rtmp://", 0) == 0)
+    {
+        // 播放不依赖估算帧率。保留探测读入的包，包括首个关键帧。
+        pFormatCtx_->fps_probe_size = 0;
+    }
+    if (avformat_open_input(&pFormatCtx_, path.c_str(), nullptr, nullptr) != 0)
     {
         return false;
     }

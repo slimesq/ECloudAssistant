@@ -2,11 +2,15 @@
 #define AV_QUEUE_H
 #include <mutex>
 #include <memory>
+
+enum class AVQueueMode { Fifo, Latest };
+
 template <typename T>
 class AVList
 {
 public:
-    AVList() : head_(nullptr), tail_(nullptr), size_(0)
+    AVList() = default;
+    explicit AVList(AVQueueMode mode) : mode_(mode)
     {
     }
     ~AVList()
@@ -16,6 +20,11 @@ public:
     void push(T const& value)
     {
         std::unique_lock<std::mutex> lock(mutex_);
+        if (mode_ == AVQueueMode::Latest && tail_)
+        {
+            tail_->value = value;
+            return;
+        }
         Node* node = new Node(value);
         if (tail_)
         {
@@ -68,10 +77,11 @@ public:
     }
     bool empty() const
     {
-        return size_ == 0;
+        return size() == 0;
     }
     int size() const
     {
+        std::lock_guard<std::mutex> lock(mutex_);
         return size_;
     }
 
@@ -87,9 +97,10 @@ private:
     };
 
 private:
-    Node* head_;
-    Node* tail_;
-    int size_;
+    const AVQueueMode mode_ = AVQueueMode::Fifo;
+    Node* head_ = nullptr;
+    Node* tail_ = nullptr;
+    int size_ = 0;
     mutable std::mutex mutex_;
 };
 
@@ -97,7 +108,8 @@ template <typename T>
 class AVQueue
 {
 public:
-    AVQueue()
+    AVQueue() = default;
+    explicit AVQueue(AVQueueMode mode) : queue_(mode)
     {
     }
     void push(T packet)

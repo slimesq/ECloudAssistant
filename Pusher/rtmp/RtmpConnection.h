@@ -53,7 +53,7 @@ public:
     bool IsKeyFrame(std::shared_ptr<char> data, uint32_t size);
     bool SendVideoData(uint64_t timestamp, std::shared_ptr<char> payload, uint32_t payload_size);
     bool SendAudioData(uint64_t timestamp, std::shared_ptr<char> payload, uint32_t payload_size);
-    void SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg);
+    bool SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg);
 
 private:
     RtmpConnection(TaskScheduler* scheduler, int sockfd, Rtmp* rtmp);

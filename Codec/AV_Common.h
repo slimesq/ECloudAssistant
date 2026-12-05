@@ -57,7 +57,7 @@ public:
     AVRational video_dst_timebase;
     AVPixelFormat video_fmt;
     double videoDuration;
-    AVQueue<AVFramePtr> video_queue_;
+    AVQueue<AVFramePtr> video_queue_{AVQueueMode::Latest};
 
     int avMediatype_ = 0;
 };

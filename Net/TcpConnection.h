@@ -1,5 +1,6 @@
 #ifndef _TCPCONNECTION_H_
 #define _TCPCONNECTION_H_
+#include <atomic>
 #include "BufferReader.h"
 #include "BufferWriter.h"
 #include "Channel.h"
@@ -37,7 +38,8 @@ public:
         return channel_->GetSocket();
     }
 
-    void Send(std::shared_ptr<char> data, uint32_t size);
+    bool Send(std::shared_ptr<char> data, uint32_t size);
+    uint32_t PendingWrites();
     void Send(char const* data, uint32_t size);
     void DisConnect();
 
@@ -49,7 +51,7 @@ protected:
 
 protected:
     friend class TcpServer;
-    bool is_closed_;
+    std::atomic_bool is_closed_{false};
     TaskScheduler* task_scheduler_;
     void SetDisConnectCallback(DisConnectCallback const& cb)
     {

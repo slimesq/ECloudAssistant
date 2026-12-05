@@ -164,8 +164,12 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
         {
             return 0;
         }
-        this->rtmp_conn_->SendVideoData(0, this->avc_sequence_header_, this->avc_sequence_header_size_);
-        this->rtmp_conn_->SendAudioData(0, this->aac_sequence_header_, this->aac_sequence_header_size_);
+        if (!rtmp_conn_->SendVideoData(0, avc_sequence_header_, avc_sequence_header_size_) ||
+            (aac_sequence_header_size_ > 0 &&
+             !rtmp_conn_->SendAudioData(0, aac_sequence_header_, aac_sequence_header_size_)))
+        {
+            return -1;
+        }
     }
 
     auto const size{static_cast<uint32_t>(payloadSize)};
@@ -182,7 +186,13 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
         std::memcpy(output + 4, nal.first, length);
         output += 4 + length;
     }
-    if (this->rtmp_conn_->SendVideoData(this->timestamp_.Elapsed(), payload, size) && firstKeyFrame)
+    if (!rtmp_conn_->SendVideoData(timestamp_.Elapsed(), payload, size))
+    {
+        // 下一次从可以独立解码的关键帧恢复。
+        has_key_frame_ = false;
+        return -1;
+    }
+    if (firstKeyFrame)
     {
         this->has_key_frame_ = true;
     }
@@ -195,7 +205,7 @@ int RtmpPublisher::PushAudioFrame(uint8_t* data, uint32_t size)
     {
         return -1;
     }
-    if (this->rtmp_conn_->IsPublishing() && this->media_info_.audio_codec_id == RTMP_CODEC_ID_AAC &&
+    if (CanSendMedia() && this->media_info_.audio_codec_id == RTMP_CODEC_ID_AAC &&
         this->has_key_frame_)
     {
         uint64_t timestamp = timestamp_.Elapsed();
@@ -228,4 +238,12 @@ bool RtmpPublisher::IsConnected()
         return (!rtmp_conn_->IsClosed());
     }
     return false;
+}
+
+bool RtmpPublisher::CanSendMedia() const
+{
+    // RTMP 已入队的消息保持原有顺序，积压时跳过后续采样。
+    constexpr uint32_t maxPendingWrites = 3;
+    return rtmp_conn_ && rtmp_conn_->IsPublishing() && !rtmp_conn_->IsClosed() &&
+           rtmp_conn_->PendingWrites() < maxPendingWrites;
 }

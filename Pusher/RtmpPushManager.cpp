@@ -4,6 +4,7 @@
 #include "GDIScreenCapture.h"
 #include "H264Encoder.h"
 #include "H264Parser.h"
+#include <algorithm>
 
 RtmpPushManager::~RtmpPushManager()
 {
@@ -57,11 +58,15 @@ bool RtmpPushManager::Init()
     }
 
     // 视频编码
+    const auto width = screen_Capture_->GetWidth();
+    const auto height = screen_Capture_->GetHeight();
+    const auto pixels = static_cast<quint64>(width) * height;
+    const auto bitrateKbps = static_cast<qint32>(std::clamp<quint64>(pixels / 500, 1500, 6000));
     h264_encoder_.reset(new H264Encoder());
-    if (!h264_encoder_->Open(screen_Capture_->GetWidth(),
-                             screen_Capture_->GetHeight(),
-                             30,
-                             80000,
+    if (!h264_encoder_->Open(width,
+                             height,
+                             screen_Capture_->GetFrameRate(),
+                             bitrateKbps,
                              AV_PIX_FMT_BGRA))
     {
         qWarning() << "H.264 编码器初始化失败";
@@ -156,46 +161,18 @@ void RtmpPushManager::Close()
 
 void RtmpPushManager::EncodeVideo()
 {
-    // 我们控制发送速率 每30ms发送1张
-    static Timestamp timeStamp;
-    uint32_t frameIntervalMs = 30;
+    FrameContainer bgraImage;
+    FrameContainer encodedFrame;
     while (!exit_ && isConnect)
     {
-        uint32_t elapsed = timeStamp.Elapsed();
-        // 获取延迟时间
-        uint32_t delay = frameIntervalMs;
-        if (elapsed > delay)
-        {
-            // 重置延迟
-            delay = 0;
-        }
-        else
-        {
-            delay -= elapsed;
-        }
-        // 休眠这个延迟时间
-        std::this_thread::sleep_for(std::chrono::milliseconds(delay));
-        // 重新获取这个时间
-        timeStamp.Reset();
-        FrameContainer bgra_image;
         uint32_t width = 0, height = 0;
-        // 采集
-        if (screen_Capture_ && h264_encoder_ && pusher_)
+        if (!screen_Capture_->CaptureFrame(bgraImage, width, height) || exit_ || !pusher_->CanSendMedia())
         {
-            if (screen_Capture_->CaptureFrame(bgra_image, width, height))
-            {
-                // 采集之后，我们需要编码
-                FrameContainer out_frame;
-                if (h264_encoder_->Encode(
-                        &bgra_image[0], width, height, bgra_image.size(), out_frame) > 0)
-                {
-                    // 编码之后开始推送
-                    if (out_frame.size() > 0)
-                    {
-                        PushVideo(&out_frame[0], out_frame.size());
-                    }
-                }
-            }
+            continue;
+        }
+        if (h264_encoder_->Encode(bgraImage.data(), width, height, bgraImage.size(), encodedFrame) > 0)
+        {
+            PushVideo(encodedFrame.data(), encodedFrame.size());
         }
     }
 }

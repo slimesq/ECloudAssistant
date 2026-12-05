@@ -15,7 +15,7 @@ public:
     explicit AVPlayer(EventLoop* loop, QWidget* parent = nullptr);
     bool Connect(QString ip, uint16_t port, QString code);
 signals:
-    void sig_repaint(AVFramePtr frame);
+    void sig_repaint();
 
 protected:
     void audioPlay();
@@ -42,5 +42,6 @@ private:
     std::unique_ptr<AVDEMuxer> avDEMuxer_ = nullptr;
     std::unique_ptr<std::thread> audioThread_ = nullptr;
     std::unique_ptr<std::thread> videoThread_ = nullptr;
+    AVFramePtr pendingVideoFrame_;
 };
 #endif  // AVPLAYER_H

@@ -325,8 +325,7 @@ bool RtmpConnection::SendVideoData(uint64_t timestamp,
     rtmp_msg.payload = payload;
     rtmp_msg.length = payload_size;
     //发送
-    SendRtmpChunks(RTMP_CHUNK_VIDEO_ID, rtmp_msg);
-    return true;
+    return SendRtmpChunks(RTMP_CHUNK_VIDEO_ID, rtmp_msg);
 }
 
 bool RtmpConnection::SendAudioData(uint64_t timestamp,
@@ -346,8 +345,7 @@ bool RtmpConnection::SendAudioData(uint64_t timestamp,
     rtmp_msg.payload = payload;
     rtmp_msg.length = payload_size;
     //发送
-    SendRtmpChunks(RTMP_CHUNK_AUDIO_ID, rtmp_msg);
-    return true;
+    return SendRtmpChunks(RTMP_CHUNK_AUDIO_ID, rtmp_msg);
 }
 
 void RtmpConnection::SetChunkSize()
@@ -378,8 +376,7 @@ bool RtmpConnection::SendInvokeMsg(uint32_t csid,
     rtmp_msg.stream_id = _streamId;
     rtmp_msg.payload = payload;
     rtmp_msg.length = payload_size;
-    SendRtmpChunks(csid, rtmp_msg);
-    return true;
+    return SendRtmpChunks(csid, rtmp_msg);
 }
 
 bool RtmpConnection::SendNotifyMsg(uint32_t csid,
@@ -397,8 +394,7 @@ bool RtmpConnection::SendNotifyMsg(uint32_t csid,
     rtmp_msg.stream_id = stream_id_;
     rtmp_msg.payload = payload;
     rtmp_msg.length = payload_size;
-    SendRtmpChunks(csid, rtmp_msg);
-    return true;
+    return SendRtmpChunks(csid, rtmp_msg);
 }
 
 bool RtmpConnection::IsKeyFrame(std::shared_ptr<char> data, uint32_t size)
@@ -409,13 +405,10 @@ bool RtmpConnection::IsKeyFrame(std::shared_ptr<char> data, uint32_t size)
     uint8_t code_id = data.get()[0] & 0x0f;
     return (frame_type == 1 && code_id == RTMP_CODEC_ID_H264);
 }
-void RtmpConnection::SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg)
+bool RtmpConnection::SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg)
 {
     uint32_t capacity = rtmp_msg.length + rtmp_msg.length / max_chunk_size_ * 5 + 1024;
     std::shared_ptr<char> buffer(new char[capacity], std::default_delete<char[]>());
     int size = rtmp_chunk_->CreateChunk(csid, rtmp_msg, buffer.get(), capacity);
-    if (size > 0)
-    {
-        this->Send(buffer.get(), size);
-    }
+    return size > 0 && Send(buffer, size);
 }

@@ -18,7 +18,7 @@ bool H264Encoder::Open(qint32 width, qint32 height, qint32 framerate, qint32 bit
     config_.video.height = height;
     config_.video.framerate = framerate;
     config_.video.bitrate = bitrate * 1000;
-    config_.video.gop = framerate;
+    config_.video.gop = (framerate + 1) / 2;
     config_.video.format = (AVPixelFormat)format;
     return h264_encoder_->Open(config_);
 }

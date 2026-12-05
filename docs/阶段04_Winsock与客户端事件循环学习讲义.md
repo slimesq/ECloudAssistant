@@ -263,24 +263,24 @@ channels_ + Channel 关注事件
 
 Winsock 的 `fd_set` 是句柄集合，默认 `FD_SETSIZE` 为 64，限制的是单个集合中的 socket 数量，不是 socket 数值必须小于 64。具体编译配置仍需核对，见 [fd_set](https://learn.microsoft.com/en-us/windows/win32/api/winsock/ns-winsock-fd_set)。
 
-### 4.2 本项目没有在 select 中休眠等待
+### 4.2 select 等待就绪或短暂超时
 
 当前代码传入的是：
 
 ```cpp
-struct timeval tv = {0, 0};
+timeval tv{0, pollIntervalMs * 1000};
 int ret = select(maxfd_ + 1, &fd_read, &fd_write, &fd_exp, &tv);
 ```
 
-Winsock 忽略 `nfds` 参数，因此 `maxfd_ + 1` 在这里不承担 Linux select 的扫描上界含义。零超时表示立即检查后返回，不是无限等待，见 [select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)。
+Winsock 忽略 `nfds` 参数。这里的 `pollIntervalMs` 为 5，有事件时 `select` 提前返回，超时后外层循环重新检查通道和定时器。[select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)
 
 | 返回情况 | 本项目接下来做什么 |
 | --- | --- |
 | 正数 | 收集就绪 Channel 并分发 |
 | 0 | 本轮没有就绪结果，返回外层循环 |
-| `SOCKET_ERROR` | `HandleEvent()` 返回 false，但 `Start()` 没有检查它，仍继续下一轮 |
+| `SOCKET_ERROR` | 短暂休眠后返回 false，外层继续下一轮 |
 
-Winsock 在三个集合都为空时可以返回 `WSAEINVAL`。结合当前零超时与外层循环，空调度器可能重复出错，有连接但无事件时也会持续轮询。源码没有根据最近定时器计算等待时间，也没有实现阻塞等待时的唤醒机制。
+三个集合都为空时，调度器休眠 5ms 后重新检查。新增通道会在下一轮进入等待集合。
 
 这里能从源码判断轮询方式；实际 CPU 占用仍需运行观察，不能把某个固定占用率当成已验证结果。
 
@@ -376,7 +376,7 @@ Peek()     = 可读区起点
 
 这里没有任务投递接口。GUI 线程调用，就先在 GUI 线程尝试发送；业务回调在调度线程调用，就先在该调度线程尝试发送。
 
-`HandleWrite()` 使用 `try_lock()`；取得连接锁后，调用 `BufferWriter::Send()`。判断队列后：
+`HandleWrite()` 在连接锁内调用 `BufferWriter::Send()`，并按队列状态更新可写监听：
 
 - 队列非空且尚未关注写：启用 `EVENT_OUT`，更新调度器。
 - 队列已空且仍关注写：关闭 `EVENT_OUT`，更新调度器。
@@ -384,8 +384,6 @@ Peek()     = 可读区起点
 已连接的 TCP socket 通常有发送空间。如果队列已空仍关注可写，就可能反复执行无数据可发的写回调；因此只在有待发数据时保留写关注。
 
 之后 select 命中可写事件，会在所属调度线程再次调用同一个 `HandleWrite()`。因此，一条连接的立即写与后续续发可能来自不同线程。
-
-`try_lock()` 失败时，当前函数直接返回。不能仅凭这次调用就保证已经安排了后续重试，还要看当时是否已有可写关注或其他发送入口。
 
 ### 6.2 两种 Append 的数据寿命不同
 
@@ -426,9 +424,7 @@ Peek()     = 可读区起点
 
 `TcpConnection` 实际创建 `BufferWriter(500)`，限制的是 **500 个 Packet**，不是 500 字节，也不是类声明中的默认 10000 项。它没有按待发送总字节数限制内存。
 
-满队列时 `Append()` 返回 false，但 `TcpConnection::Send()` 忽略了结果，且自身返回 `void`。因此新数据可能没有入队，上层却得不到失败反馈。
-
-这不同于生产者根据压力减速、重试或按约定丢弃。设置内核 `SO_SNDBUF = 100 * 1024`，也不能代替应用队列的流量控制。背压概念沿用 ENET 阶段四，媒体生产策略留到对应阶段。
+满队列时 `Append()` 返回 false。RTMP 使用共享缓冲的 `Send()` 重载，将入队失败返回给媒体层。发布端在写队列已有 3 条待发消息时，跳过本轮待编码画面或 AAC 包。部分写入的消息和已排队的消息仍按原顺序发送。
 
 ## 7. 把实际执行线程与锁范围对应起来
 

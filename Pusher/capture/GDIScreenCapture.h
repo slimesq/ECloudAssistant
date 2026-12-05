@@ -2,6 +2,7 @@
 #define GDISCREENCAPTURE_H
 #include <QThread>
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -23,6 +24,7 @@ public:
 public:
     virtual quint32 GetWidth() const;
     virtual quint32 GetHeight() const;
+    quint32 GetFrameRate() const;
     virtual bool Init(qint64 display_index = 0);
     virtual bool Close();
     virtual bool CaptureFrame(FrameContainer& rgba, quint32& width, quint32& height);
@@ -46,6 +48,7 @@ private:
     qint64 video_index_;
     qint64 framerate_;
     std::mutex mutex_;
+    std::condition_variable frameReady_;
     AVInputFormat* input_format_;
     AVCodecContext* codec_context_;
     AVFormatContext* format_context_;

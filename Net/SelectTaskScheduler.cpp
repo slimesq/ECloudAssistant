@@ -85,7 +85,8 @@ bool SelectTaskScheduler::HandleEvent()
     bool fd_write_reset = false;
     bool fd_exp_reset = false;
 
-    if (is_fd_read_reset_ || is_fd_write_reset_ || is_fd_exp_reset_)
+    if (const std::lock_guard<std::mutex> lock(mutex_);
+        is_fd_read_reset_ || is_fd_write_reset_ || is_fd_exp_reset_)
     {
         if (is_fd_exp_reset_)
         {
@@ -93,7 +94,6 @@ bool SelectTaskScheduler::HandleEvent()
         }
 
         //遍历事件
-        std::lock_guard<std::mutex> lock(mutex_);
         for (auto iter : channels_)
         {
             //获取事件类型
@@ -162,13 +162,18 @@ bool SelectTaskScheduler::HandleEvent()
         memcpy(&fd_exp, &fd_exp_backup_, sizeof(fd_set));
     }
 
-    //开始使用select来处理事件
-    //准备时间
-    struct timeval tv = {
-        0, 0};  //如果是空，select不会返回，如果是0会立即返回，如果大于0会等待这个时间在返回
+    constexpr uint32_t pollIntervalMs = 5;
+    if (!fd_read.fd_count && !fd_write.fd_count && !fd_exp.fd_count)
+    {
+        Timer::Sleep(pollIntervalMs);
+        return true;
+    }
+    // 有套接字就等就绪，超时后检查新注册的通道和定时器。
+    timeval tv{0, pollIntervalMs * 1000};
     int ret = select(maxfd_ + 1, &fd_read, &fd_write, &fd_exp, &tv);
     if (ret < 0)
     {
+        Timer::Sleep(pollIntervalMs);
         return false;
     }
 

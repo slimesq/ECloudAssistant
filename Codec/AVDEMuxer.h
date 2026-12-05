@@ -30,7 +30,6 @@ private:
     int videoIndex = -1;
     int audioIndex = -1;
     AVContext* avContext_;
-    AVDictionary* avDict_;
     std::atomic_bool quit_ = false;
     StreamCallBack streamCb_ = [](bool) {};
     AVFormatContext* pFormatCtx_ = nullptr;
