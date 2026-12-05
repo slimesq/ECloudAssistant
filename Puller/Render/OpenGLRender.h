@@ -23,6 +23,7 @@ public:
     bool GetPosRatio(MouseMove_Body& body);
 
 protected:
+    void ShowStreamUnavailable(const QString& reason);
     virtual void showEvent(QShowEvent* event);
     virtual void initializeGL() override;
     virtual void resizeGL(int w, int h) override;

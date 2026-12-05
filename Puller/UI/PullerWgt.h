@@ -10,9 +10,6 @@ public:
     explicit PullerWgt(EventLoop* loop, QWidget* parent = nullptr);
     bool Connect(QString ip, uint16_t port, QString code);
 
-protected:
-    virtual void resizeEvent(QResizeEvent* event);
-
 private:
     std::unique_ptr<AVPlayer> player_;
 };

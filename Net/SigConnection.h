@@ -30,6 +30,7 @@ public:
                   UserType const& type,
                   QString const& rtmpPublishPrefix = {});
     virtual ~SigConnection();
+    qint32 Join();
     inline bool isIdle()
     {
         return state_ == IDLE;
@@ -56,6 +57,10 @@ public:
     {
         stopStreamCb_ = cb;
     }
+    void SetStreamFailureCallBack(const std::function<void()>& callback)
+    {
+        streamFailureCb_ = callback;
+    }
 
 protected:
     bool OnRead(BufferReader& buffer);
@@ -63,7 +68,6 @@ protected:
     void HandleMessage(BufferReader& buffer);
 
 private:
-    qint32 Join();
     qint32 obtainStream();
     void doJoin(packet_head const* data);
     void doPlayStream(packet_head const* data);
@@ -84,6 +88,7 @@ private:
     QString const rtmpPublishPrefix_;
     QScreen* screen_ = nullptr;
     StopStreamCallBack stopStreamCb_ = []() {};
+    std::function<void()> streamFailureCb_ = []() {};
     StartStreamCallBack startStreamCb_ = [](QString const&) -> bool { return true; };
     std::unique_ptr<std::thread> eventthread_ = nullptr;
 };

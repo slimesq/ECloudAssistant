@@ -1,10 +1,19 @@
 #include "ClientConfig.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QHostAddress>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QStringList>
 #include <algorithm>
+
+namespace
+{
+const auto codeKey = QStringLiteral("client.code");
+const auto invalidCode = QStringLiteral("client.code must contain 1 to 10 letters, digits, underscores or hyphens");
+}  // namespace
 
 std::optional<ClientConfig> ClientConfig::Load(const QString& path, QString& error)
 {
@@ -60,7 +69,7 @@ std::optional<ClientConfig> ClientConfig::Load(const QString& path, QString& err
             return std::nullopt;
         }
         const auto key = line.left(equals).trimmed();
-        if (!keys.contains(key))
+        if (!keys.contains(key) && key != codeKey)
         {
             lineError(lineNumber, QStringLiteral("unknown setting '%1'").arg(key));
             return std::nullopt;
@@ -109,10 +118,108 @@ std::optional<ClientConfig> ClientConfig::Load(const QString& path, QString& err
     };
 
     ClientConfig config;
+    config.path_ = QFileInfo(file).absoluteFilePath();
+    const auto code = settings.constFind(codeKey);
+    if (code != settings.cend())
+    {
+        if (!IsValidLocalCode(code->value))
+        {
+            lineError(code->line, invalidCode);
+            return std::nullopt;
+        }
+        config.localCode = code->value;
+    }
     if (!readEndpoint(QStringLiteral("load"), config.load) ||
         !readEndpoint(QStringLiteral("rtmp"), config.rtmp))
     {
         return std::nullopt;
     }
     return config;
+}
+
+bool ClientConfig::IsValidLocalCode(const QString& code)
+{
+    static const QRegularExpression validCode(QStringLiteral("\\A[A-Za-z0-9_-]{1,10}\\z"));
+    return validCode.match(code).hasMatch();
+}
+
+bool ClientConfig::SaveLocalCode(const QString& code, QString& error) const
+{
+    error.clear();
+    if (!IsValidLocalCode(code))
+    {
+        error = invalidCode;
+        return false;
+    }
+
+    QFile input(path_);
+    if (!input.open(QIODevice::ReadOnly))
+    {
+        error = QStringLiteral("%1: %2").arg(path_, input.errorString());
+        return false;
+    }
+    const auto original = input.readAll();
+    if (input.error() != QFileDevice::NoError)
+    {
+        error = QStringLiteral("%1: %2").arg(path_, input.errorString());
+        return false;
+    }
+    input.close();
+
+    const auto encodedCode = code.toLatin1();
+    auto lines = original.split('\n');
+    bool found = false;
+    for (auto& line : lines)
+    {
+        const auto equals = line.indexOf('=');
+        if (equals < 0)
+        {
+            continue;
+        }
+        auto key = QString::fromUtf8(line.left(equals)).trimmed();
+        if (&line == &lines.front() && key.startsWith(QChar::ByteOrderMark))
+        {
+            key.remove(0, 1);
+            key = key.trimmed();
+        }
+        if (key != codeKey)
+        {
+            continue;
+        }
+        if (found)
+        {
+            error = QStringLiteral("%1: duplicate setting '%2'").arg(path_, codeKey);
+            return false;
+        }
+
+        const auto comment = line.indexOf('#', equals + 1);
+        const auto end = comment >= 0 ? comment : line.size() - (line.endsWith('\r') ? 1 : 0);
+        auto value = ' ' + encodedCode;
+        if (comment >= 0)
+        {
+            value += ' ';
+        }
+        line.replace(equals + 1, end - equals - 1, value);
+        found = true;
+    }
+
+    auto updated = lines.join('\n');
+    if (!found)
+    {
+        const QByteArray newline = original.contains("\r\n") ? "\r\n" : "\n";
+        if (!updated.isEmpty() && !updated.endsWith('\n'))
+        {
+            updated += newline;
+        }
+        updated += codeKey.toLatin1() + " = " + encodedCode + newline;
+    }
+
+    QSaveFile output(path_);
+    if (!output.open(QIODevice::WriteOnly) ||
+        output.write(updated) != updated.size() || !output.commit())
+    {
+        error = QStringLiteral("%1: %2").arg(path_, output.errorString());
+        return false;
+    }
+    return true;
 }

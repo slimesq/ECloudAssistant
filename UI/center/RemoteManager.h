@@ -17,15 +17,13 @@ public:
     RemoteManager& operator=(RemoteManager const&) = delete;
 
 public:
-    void Init(QString const& sigIp, uint16_t port, QString const& code);
-    void StartRemote(QString const& sigIp, uint16_t port, QString const& code);
+    bool Init(QString const& sigIp, uint16_t port, QString const& code);
+    bool StartRemote(QString const& sigIp, uint16_t port, QString const& code);
+    void ResetSession();
 
 protected:
     void HandleStopStream();
     bool HandleStartStream(QString const& streamAddr);
-
-private:
-    void Close();
 
 private:
     QString const rtmpPublishPrefix_;

@@ -5,18 +5,22 @@
 #include <QPushButton>
 #include "RemoteManager.h"
 
+struct ClientConfig;
+
 class RemoteWgt : public QWidget
 {
     Q_OBJECT
 public:
-    explicit RemoteWgt(const ClientEndpoint& rtmp, QWidget* parent = nullptr);
+    explicit RemoteWgt(const ClientConfig& config, QWidget* parent = nullptr);
 public slots:
     void handleLogined(std::string const ip, uint16_t port);
+    void handleLoginUnavailable(const QString& reason);
+    void handleLocalCodeChanged(const QString& code);
 
 private:
-    QString ip_ = "";
-    uint16_t port_ = -1;
-    EventLoop* loop_ = nullptr;
+    QString ip_;
+    QString connectionError_;
+    uint16_t port_{};
     QLineEdit* selfCodeEdit_;
     QLineEdit* rmoteCodeEdit_;
     QPushButton* startRmoteBtn_;

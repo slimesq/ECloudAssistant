@@ -25,8 +25,6 @@ SigConnection::SigConnection(TaskScheduler* scheduler,
     SetCloseCallback([this](std::shared_ptr<TcpConnection> conn) { return this->OnClose(); });
 
     screen_ = QGuiApplication::primaryScreen();
-    //连接之后需要去创建房间
-    Join();
 }
 
 SigConnection::~SigConnection()
@@ -75,6 +73,7 @@ void SigConnection::HandleMessage(BufferReader& buffer)
             {
                 this->state_ = IDLE;
                 qDebug() << "获取流请求失败";
+                streamFailureCb_();
             }
             break;
         case PLAYSTREAM:
@@ -154,6 +153,7 @@ void SigConnection::doJoin(packet_head const* data)
             if (obtainStream() != 0)
             {
                 qDebug() << "获取流请求发送失败";
+                streamFailureCb_();
             }
             else
             {
@@ -162,8 +162,10 @@ void SigConnection::doJoin(packet_head const* data)
             }
         }
     }
-    //如果是控制端 ，创建成功之后，我们需要申请获取流
-    //如果是被控端，就不需要处理
+    else if (type_ == CONTROLLING)
+    {
+        streamFailureCb_();
+    }
 }
 
 void SigConnection::doPlayStream(packet_head const* data)
@@ -187,6 +189,7 @@ void SigConnection::doPlayStream(packet_head const* data)
         {
             this->state_ = IDLE;
             qDebug() << "播放流失败";
+            streamFailureCb_();
         }
     }
 }

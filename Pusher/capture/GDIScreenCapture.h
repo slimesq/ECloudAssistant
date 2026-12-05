@@ -1,6 +1,7 @@
 ﻿#ifndef GDISCREENCAPTURE_H
 #define GDISCREENCAPTURE_H
 #include <QThread>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -36,7 +37,7 @@ private:
 
 private:
     using framePtr = std::shared_ptr<quint8>;
-    bool stop_;
+    std::atomic_bool stop_;
     bool is_initialized_;
     quint32 frame_size_;
     framePtr rgba_frame_;

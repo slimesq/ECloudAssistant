@@ -1,8 +1,10 @@
 ﻿#include "RemoteWgt.h"
+#include "ClientConfig.h"
+#include <QMessageBox>
 #include <QVBoxLayout>
 #include "StyleLoader.h"
 
-RemoteWgt::RemoteWgt(const ClientEndpoint& rtmp, QWidget* parent) : QWidget{parent}
+RemoteWgt::RemoteWgt(const ClientConfig& config, QWidget* parent) : QWidget{parent}
 {
     setWindowFlag(Qt::FramelessWindowHint);
     setAttribute(Qt::WA_StyledBackground);
@@ -11,9 +13,11 @@ RemoteWgt::RemoteWgt(const ClientEndpoint& rtmp, QWidget* parent) : QWidget{pare
     selfCodeEdit_ = new QLineEdit(this);
     rmoteCodeEdit_ = new QLineEdit(this);
     startRmoteBtn_ = new QPushButton(QString("开始远程"), this);
-    manager_.reset(new RemoteManager(rtmp));
+    manager_.reset(new RemoteManager(config.rtmp));
 
-    selfCodeEdit_->setText("345");
+    selfCodeEdit_->setText(config.localCode);
+    selfCodeEdit_->setReadOnly(true);
+    selfCodeEdit_->setToolTip(QStringLiteral("点击左上角头像，在登录页更改本机识别码"));
 
     this->setObjectName("RemoteWgt");
     selfCodeEdit_->setObjectName("selfCodeEdit");
@@ -42,20 +46,47 @@ RemoteWgt::RemoteWgt(const ClientEndpoint& rtmp, QWidget* parent) : QWidget{pare
         {
             return;
         }
-        manager_->StartRemote(ip_, port_, code);
+        if (ip_.isEmpty() || port_ == 0)
+        {
+            const auto reason = connectionError_.isEmpty()
+                                    ? QStringLiteral("本机尚未连接到信令服务。请检查登录状态及本机识别码。")
+                                    : connectionError_;
+            QMessageBox::warning(this, QStringLiteral("无法开始远程"), reason);
+            return;
+        }
+        if (!manager_->StartRemote(ip_, port_, code))
+        {
+            QMessageBox::warning(this, QStringLiteral("无法开始远程"),
+                                 QStringLiteral("信令连接失败。请检查信令服务是否可达。"));
+        }
     });
 }
 
 void RemoteWgt::handleLogined(std::string const ip, uint16_t port)
 {
-    //code怎么来，按理说code应该是注册的时候由这个服务器通过算法来去创建分配，由客户端来创建。
-    //连接信令服务器
-    QString code = selfCodeEdit_->text();
-    if (code.isEmpty())
+    const auto endpoint = QString::fromStdString(ip);
+    if (manager_->Init(endpoint, port, selfCodeEdit_->text()))
     {
-        return;
+        ip_ = endpoint;
+        port_ = port;
+        connectionError_.clear();
     }
-    ip_ = QString(ip.c_str());
-    port_ = port;
-    manager_->Init(QString(ip.c_str()), port, code);
+    else
+    {
+        handleLoginUnavailable(QStringLiteral("本机登录成功，但未能连接到信令服务。"));
+    }
+}
+
+void RemoteWgt::handleLoginUnavailable(const QString& reason)
+{
+    ip_.clear();
+    port_ = 0;
+    connectionError_ = reason;
+}
+
+void RemoteWgt::handleLocalCodeChanged(const QString& code)
+{
+    manager_->ResetSession();
+    selfCodeEdit_->setText(code);
+    handleLoginUnavailable(QStringLiteral("请使用当前本机识别码登录后开始远程。"));
 }

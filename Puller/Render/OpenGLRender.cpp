@@ -18,6 +18,11 @@ OpenGLRender::OpenGLRender(QWidget* parent, Qt::WindowFlags f) : QOpenGLWidget(p
     m_rect.setRect(0, 0, 0, 0);
     this->setMouseTracking(true);
     label_ = new QLabel(this);
+    label_->setAlignment(Qt::AlignCenter);
+    label_->setTextFormat(Qt::PlainText);
+    label_->setWordWrap(true);
+    label_->setStyleSheet(QStringLiteral("color: #f2f2f2; background-color: #121212;"));
+    label_->setMovie(new QMovie(QStringLiteral(":/UI/brown/center/loading.gif"), QByteArray(), label_));
     label_->resize(parent->size());
     this->resize(parent->size());
     this->setMinimumSize(400, 250);
@@ -86,12 +91,23 @@ bool OpenGLRender::GetPosRatio(MouseMove_Body& body)
 
 void OpenGLRender::showEvent(QShowEvent* event)
 {
-    QMovie* move = new QMovie(":/UI/brown/center/loading.gif");
+    QOpenGLWidget::showEvent(event);
+    if (label_ && label_->movie() && label_->movie()->state() == QMovie::NotRunning)
+    {
+        label_->movie()->start();
+    }
+}
+
+void OpenGLRender::ShowStreamUnavailable(const QString& reason)
+{
     if (label_)
     {
-        label_->setMovie(move);
-        move->start();
-        label_->show();
+        if (auto* movie = label_->movie())
+        {
+            movie->stop();
+            label_->setMovie(nullptr);
+        }
+        label_->setText(reason);
     }
 }
 
@@ -160,6 +176,10 @@ void OpenGLRender::initializeGL()
 
 void OpenGLRender::resizeGL(int w, int h)
 {
+    if (label_)
+    {
+        label_->resize(w, h);
+    }
     //缩放实现
     if (m_size.width() < 0 || m_size.height() < 0)
     {
@@ -182,11 +202,6 @@ void OpenGLRender::resizeGL(int w, int h)
     m_pos.setX(double(w - m_zoomSize.width()) / 2);
     m_pos.setY(double(h - m_zoomSize.height()) / 2);
     m_rect.setRect(m_pos.x(), m_pos.y(), m_zoomSize.width(), m_zoomSize.height());
-    //更新这个宽高
-    if (label_)
-    {
-        label_->resize(w, h);
-    }
     this->update(QRect(0, 0, w, h));
 }
 

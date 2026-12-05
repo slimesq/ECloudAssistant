@@ -9,6 +9,7 @@ class ListInfoWgt : public QWidget
     Q_OBJECT
 public:
     explicit ListInfoWgt(QWidget* parent = nullptr);
+    void setCurrentPage(int index);
 signals:
     void sig_Select(int index);
 protected slots:

@@ -11,6 +11,7 @@ extern "C"
 #include <QDebug>
 #include <chrono>
 #include <thread>
+#include <windows.h>
 
 GDIScreenCapture::GDIScreenCapture()
     : stop_(false),
@@ -58,13 +59,24 @@ bool GDIScreenCapture::Init(qint64 display_index)
         return true;
     }
 
-    AVDictionary* options = nullptr;
-    //设置属性
-    av_dict_set_int(&options, "framerate", framerate_, AV_DICT_MATCH_CASE);  //设置采集帧率
-    av_dict_set_int(&options, "draw_mouse", 1, AV_DICT_MATCH_CASE);          //绘制鼠标
-    av_dict_set_int(&options, "offset_x", 0, AV_DICT_MATCH_CASE);
-    av_dict_set_int(&options, "offset_y", 0, AV_DICT_MATCH_CASE);
-    av_dict_set(&options, "video_size", "2560x1440", 1);  //屏幕分辨率
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    const auto primary = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    if (!GetMonitorInfoW(primary, reinterpret_cast<MONITORINFO*>(&monitor)) ||
+        !EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode))
+    {
+        qWarning() << "无法读取主屏分辨率";
+        return false;
+    }
+    const auto width = static_cast<quint32>(mode.dmPelsWidth) & ~quint32{1};
+    const auto height = static_cast<quint32>(mode.dmPelsHeight) & ~quint32{1};
+    if (width == 0 || height == 0)
+    {
+        return false;
+    }
+    const auto captureSize = QByteArray::number(width) + 'x' + QByteArray::number(height);
 
     //创建输入format
     input_format_ = const_cast<AVInputFormat*>(av_find_input_format("gdigrab"));  //gdi
@@ -74,11 +86,21 @@ bool GDIScreenCapture::Init(qint64 display_index)
         return false;
     }
 
+    AVDictionary* options = nullptr;
+    //设置属性
+    av_dict_set_int(&options, "framerate", framerate_, AV_DICT_MATCH_CASE);  //设置采集帧率
+    av_dict_set_int(&options, "draw_mouse", 1, AV_DICT_MATCH_CASE);          //绘制鼠标
+    av_dict_set_int(&options, "offset_x", 0, AV_DICT_MATCH_CASE);
+    av_dict_set_int(&options, "offset_y", 0, AV_DICT_MATCH_CASE);
+    av_dict_set(&options, "video_size", captureSize.constData(), 0);
+
     //创建格式上下文
     format_context_ = avformat_alloc_context();
-    if (avformat_open_input(&format_context_, "desktop", input_format_, &options) != 0)
+    const int openResult = avformat_open_input(&format_context_, "desktop", input_format_, &options);
+    av_dict_free(&options);
+    if (openResult != 0)
     {
-        qDebug() << "avformat_open_input failed";
+        qWarning() << "桌面采集打开失败" << captureSize << openResult;
         return false;
     }
 
@@ -132,7 +154,11 @@ bool GDIScreenCapture::Init(qint64 display_index)
 
     //初始化成功
     video_index_ = video_index;
+    width_ = width;
+    height_ = height;
+    stop_ = false;
     is_initialized_ = true;
+    qInfo() << "主屏采集尺寸" << captureSize;
     //启动线程来去捕获视频流
     this->start();  //因为我们继承QThread，所有通过start可以去执行run
     return true;
@@ -259,7 +285,8 @@ bool GDIScreenCapture::Decode(AVFrame* av_frame, AVPacket* av_packet)
         }
         // 下游编码器使用 BGRA；gdigrab 的 BGR0 具有相同的四字节颜色布局。
         AVPixelFormat const frameFormat{static_cast<AVPixelFormat>(av_frame->format)};
-        if (frameFormat != AV_PIX_FMT_BGRA && frameFormat != AV_PIX_FMT_BGR0)
+        if ((frameFormat != AV_PIX_FMT_BGRA && frameFormat != AV_PIX_FMT_BGR0) ||
+            av_frame->width != static_cast<int>(width_) || av_frame->height != static_cast<int>(height_))
         {
             av_frame_unref(av_frame);
             return false;
@@ -288,8 +315,6 @@ bool GDIScreenCapture::Decode(AVFrame* av_frame, AVPacket* av_packet)
         std::lock_guard<std::mutex> lock{this->mutex_};
         this->frame_size_ = static_cast<quint32>(copiedSize);
         this->rgba_frame_ = frameData;
-        this->width_ = static_cast<quint32>(av_frame->width);
-        this->height_ = static_cast<quint32>(av_frame->height);
         av_frame_unref(av_frame);
     }
     return true;

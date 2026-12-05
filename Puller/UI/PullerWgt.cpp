@@ -1,6 +1,4 @@
 ﻿#include "PullerWgt.h"
-#include <QResizeEvent>
-#include <QVBoxLayout>
 
 PullerWgt::PullerWgt(EventLoop* loop, QWidget* parent) : QMainWindow{parent}
 {
@@ -14,22 +12,10 @@ PullerWgt::PullerWgt(EventLoop* loop, QWidget* parent) : QMainWindow{parent}
     setStyleSheet("background-color:#121212");
 
     player_.reset(new AVPlayer(loop, this));
-    //布局
-    QVBoxLayout* layout = new QVBoxLayout(this);
-    layout->addWidget(player_.get());
-    layout->setSpacing(0);
-    layout->setContentsMargins(0, 0, 0, 0);
-    this->setLayout(layout);
+    setCentralWidget(player_.get());
 }
 
 bool PullerWgt::Connect(QString ip, uint16_t port, QString code)
 {
     return player_->Connect(ip, port, code);
-}
-
-void PullerWgt::resizeEvent(QResizeEvent* event)
-{
-    //后面处理
-    player_->resize(event->size());
-    QMainWindow::resizeEvent(event);
 }

@@ -11,6 +11,9 @@ class MainWgt : public QWidget
     Q_OBJECT
 public:
     explicit MainWgt(const ClientConfig& config, QWidget* parent = nullptr);
+    int currentPage() const { return stackWgt_->currentIndex(); }
+signals:
+    void sig_pageChanged(int index);
 public slots:
     void slot_ItemClicked(int index);
 

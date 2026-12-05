@@ -4,7 +4,7 @@
 
 RemoteManager::~RemoteManager()
 {
-    Close();
+    ResetSession();
 }
 
 RemoteManager::RemoteManager(const ClientEndpoint& rtmp)
@@ -17,8 +17,9 @@ RemoteManager::RemoteManager(const ClientEndpoint& rtmp)
     event_loop_.reset(new EventLoop(2));
 }
 
-void RemoteManager::Init(QString const& sigIp, uint16_t port, QString const& code)
+bool RemoteManager::Init(QString const& sigIp, uint16_t port, QString const& code)
 {
+    ResetSession();
     //连接这个信令服务器
     //创建tcp连接
     TcpSocket tcp_socket;
@@ -27,7 +28,7 @@ void RemoteManager::Init(QString const& sigIp, uint16_t port, QString const& cod
     {
         tcp_socket.Close();
         qDebug() << "连接信令服务器失败";
-        return;
+        return false;
     }
     qDebug() << "连接信令服务器成功";
     //生成一个信令连接器
@@ -39,21 +40,24 @@ void RemoteManager::Init(QString const& sigIp, uint16_t port, QString const& cod
     sig_conn_->SetStopStreamCallBack([this]() { this->HandleStopStream(); });
     sig_conn_->SetStartStreamCallBack(
         [this](QString const& streamAddr) { return this->HandleStartStream(streamAddr); });
-    return;
+    sig_conn_->Join();
+    return true;
 }
 
-void RemoteManager::StartRemote(QString const& sigIp, uint16_t port, QString const& code)
+bool RemoteManager::StartRemote(QString const& sigIp, uint16_t port, QString const& code)
 {
     //开始远程
     pullerWgt_.reset(new PullerWgt(event_loop_.get(), nullptr));
-    pullerWgt_->show();
     //创建一个拉流器开始连接
     if (!pullerWgt_->Connect(sigIp, port, code))
     {
         qDebug() << "远程连接失败";
-        return;
+        pullerWgt_.reset();
+        return false;
     }
-    qDebug() << "远程连接成功";
+    pullerWgt_->show();
+    qDebug() << "已建立控制端信令连接";
+    return true;
 }
 
 void RemoteManager::HandleStopStream()
@@ -69,11 +73,13 @@ bool RemoteManager::HandleStartStream(QString const& streamAddr)
     return this->Open(streamAddr);
 }
 
-void RemoteManager::Close()
+void RemoteManager::ResetSession()
 {
-    if (this->sig_conn_ && this->sig_conn_->isPusher())
+    pullerWgt_.reset();
+    if (sig_conn_)
     {
-        //停止推流
-        RtmpPushManager::Close();
+        sig_conn_->DisConnect();
+        sig_conn_.reset();
     }
+    RtmpPushManager::Close();
 }

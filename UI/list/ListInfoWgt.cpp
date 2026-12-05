@@ -20,12 +20,6 @@ ListInfoWgt::ListInfoWgt(QWidget* parent) : QWidget{parent}
 
     connect(userBtn_, &QPushButton::clicked, this, [this]() {
         emit sig_Select(0);
-        for (auto item : customWgts_)
-        {
-            //取消高亮
-            item->setHightLight(false);
-        }
-        listWgt_->clearSelection();
     });
 
     //添加item
@@ -35,7 +29,7 @@ ListInfoWgt::ListInfoWgt(QWidget* parent) : QWidget{parent}
 
     //更新他们的图片
     rmtWgt->setImageAndText(
-        "远程控制", ":/UI/brown/list/remote.png", ":/UI/brown/list/remote_press.png", true);
+        "远程控制", ":/UI/brown/list/remote.png", ":/UI/brown/list/remote_press.png");
     dvcWgt->setImageAndText(
         "设备列表", ":/UI/brown/list/device.png", ":/UI/brown/list/device_press.png");
     setWgt->setImageAndText(
@@ -72,16 +66,14 @@ void ListInfoWgt::HandleItemSelect(int index)  //0
         return;
     }
     emit sig_Select(index + 1);
+}
+
+void ListInfoWgt::setCurrentPage(int index)
+{
+    const int row = index - 1;
+    listWgt_->setCurrentRow(row);
     for (int i = 0; i < customWgts_.size(); i++)
     {
-        if (i == index)
-        {
-            //设置高亮
-            customWgts_[i]->setHightLight(true);
-        }
-        else
-        {
-            customWgts_[i]->setHightLight(false);
-        }
+        customWgts_[i]->setHightLight(i == row);
     }
 }

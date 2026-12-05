@@ -2,6 +2,8 @@
 #include "AVPlayer.h"
 #include "EventLoop.h"
 #include "SigConnection.h"
+#include <QCoreApplication>
+#include <QPointer>
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <QKeyEvent>
@@ -13,6 +15,10 @@ Q_DECLARE_METATYPE(AVFramePtr)
 
 AVPlayer::~AVPlayer()
 {
+    if (sig_conn_)
+    {
+        sig_conn_->DisConnect();
+    }
     Close();
 }
 
@@ -78,6 +84,16 @@ bool AVPlayer::Connect(QString ip, uint16_t port, QString code)
     sig_conn_->SetStopStreamCallBack([this]() { this->HandleStopStream(); });
     sig_conn_->SetStartStreamCallBack(
         [this](QString const& streamAddr) { return this->HandleStartStream(streamAddr); });
+    sig_conn_->SetStreamFailureCallBack([player = QPointer<AVPlayer>(this), code]() {
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [player, code]() {
+            if (player)
+            {
+                player->ShowStreamUnavailable(
+                    QStringLiteral("无法获取设备 %1 的画面。\n请确认对端已上线，并核对远程识别码。").arg(code));
+            }
+        }, Qt::QueuedConnection);
+    });
+    sig_conn_->Join();
     return true;
 }
 

@@ -17,6 +17,8 @@ ECloudAssistant::ECloudAssistant(const ClientConfig& config, QWidget* parent) : 
     listWgt_ = new ListInfoWgt(this);
 
     connect(listWgt_, &ListInfoWgt::sig_Select, mainWgt_, &MainWgt::slot_ItemClicked);
+    connect(mainWgt_, &MainWgt::sig_pageChanged, listWgt_, &ListInfoWgt::setCurrentPage);
+    listWgt_->setCurrentPage(mainWgt_->currentPage());
 
     //布局
     QGridLayout* layout = new QGridLayout(this);

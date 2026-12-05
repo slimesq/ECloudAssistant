@@ -436,7 +436,7 @@ Peek()     = 可读区起点
 
 | 行为 | 当前执行线程 |
 | --- | --- |
-| GUI 入口创建 `SigConnection`，构造内 `Join → Send → HandleWrite` | GUI 调用线程 |
+| GUI 入口创建 `SigConnection` 并设置回调，再调用 `Join → Send → HandleWrite` | GUI 调用线程 |
 | `select → HandleRead` 或可写事件续发 | 该连接所属调度工作线程 |
 | 信令回调中再次调用 `Send` | 执行该回调的调度工作线程 |
 | 后续编码线程提交 RTMP 数据 | 该编码调用线程；内部媒体流程留阶段六、七 |

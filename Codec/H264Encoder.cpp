@@ -36,42 +36,22 @@ qint32 H264Encoder::Encode(quint8* rgba_buffer,
 {
     //编码264
     out_frame.clear();
-    int frame_size = 0;
-    int max_out_size = config_.video.width * config_.video.height *
-        4;  //设大一点 因为这个编码数据不会大于这个原始数据RGBA
-    //申请内存
-    std::shared_ptr<quint8> out_buffer(new quint8[max_out_size], std::default_delete<quint8[]>());
-    //开始编码
     AVPacketPtr pkt = h264_encoder_->Encode(rgba_buffer, width, height, size);
-    if (!pkt)
+    if (!pkt || pkt->size <= 0)
     {
-        //编码失败
         return -1;
     }
-    quint32 extra_size = 0;
-    quint8* extra_data = nullptr;
-    //判断是否是关键帧 如果是关键帧需要在264前面添加编码信息
+    // 关键帧先附带编码参数。
     if (IsKeyFrame(pkt))
     {
-        //添加编码信息
-        //先去获取编码信息
-        extra_data = h264_encoder_->GetAVCodecContext()->extradata;
-        extra_size = h264_encoder_->GetAVCodecContext()->extradata_size;
-        //编码信息放到包头去解析
-        memcpy(out_buffer.get(), extra_data, extra_size);
-        frame_size += extra_size;
+        const auto* context = h264_encoder_->GetAVCodecContext();
+        if (context->extradata_size > 0)
+        {
+            out_frame.assign(context->extradata, context->extradata + context->extradata_size);
+        }
     }
-    memcpy(out_buffer.get() + frame_size, pkt->data, pkt->size);  //264[编码信息 + 264裸流]
-    frame_size += pkt->size;
-
-    //需要将数据传出去out_frame
-    if (frame_size > 0)
-    {
-        out_frame.resize(frame_size);
-        out_frame.assign(out_buffer.get(), out_buffer.get() + frame_size);
-        return frame_size;
-    }
-    return 0;
+    out_frame.insert(out_frame.end(), pkt->data, pkt->data + pkt->size);
+    return static_cast<qint32>(out_frame.size());
 }
 
 qint32 H264Encoder::GetSequenceParams(quint8* out_buffer, qint32 out_buffer_size)

@@ -2,7 +2,11 @@
 background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:0, stop:0 rgba(251,102,102, 100), stop:1 rgba(20,196,188, 100));
 }
 
-QLineEdit#AccountEdit,#PasswdEdit,#selfCodeEdit,#remoteCodeEdit{
+QMessageBox QLabel {
+    color: #f2f2f2;
+}
+
+QLineEdit#AccountEdit,#PasswdEdit,#localCodeEdit,#selfCodeEdit,#remoteCodeEdit{
 min-width: 250px;
 max-width: 250px;
 min-height: 40px;
@@ -15,7 +19,7 @@ border: 2px solid rgb(20, 196, 188);
 border-radius: 10px; /* 边框圆角 */
 }
 
-QPushButton#login_Btn,#remoteBtn{
+QPushButton#login_Btn,#register_Btn,#remoteBtn{
 min-width: 275px;
 max-width: 275px;
 min-height: 40px;
@@ -26,14 +30,22 @@ background-color: rgb(20,196,188);
 border: none;border-radius:5px;
 }
 
-QPushButton#login_Btn,#remoteBtn:hover
+QPushButton#login_Btn:hover,#register_Btn:hover,#remoteBtn:hover
 {
 background-color: rgb(22,218,208);
 }
 
-QPushButton#login_Btn,#remoteBtn:pressed
+QPushButton#login_Btn:pressed,#register_Btn:pressed,#remoteBtn:pressed
 {
 background-color: rgb(17,171,164);
+}
+
+QPushButton#login_Btn:disabled, QPushButton#register_Btn:disabled {
+    background-color: #545e5d;
+}
+
+QLabel#localCodeLabel, QLabel#loginStatus {
+    color: #f2f2f2;
 }
 
 QPushButton#close_Btn,#min_Btn{

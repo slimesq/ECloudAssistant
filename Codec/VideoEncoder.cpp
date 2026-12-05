@@ -1,17 +1,17 @@
 ﻿#include "VideoEncoder.h"
 #include "VideoConvert.h"
+#include <limits>
 
 extern "C"
 {
 #include <libavutil/rational.h>
 #include <libavutil/error.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 }
 
 VideoEncoder::VideoEncoder()
     : pts_(0),
-      width_(0),
-      height_(0),
       force_idr_(false),
       rgba_frame_(nullptr),
       h264_packet_(nullptr),
@@ -80,16 +80,12 @@ bool VideoEncoder::Open(AVConfig& video_config)
         return false;
     }
 
-    width_ = config_.video.width;
-    height_ = config_.video.height;
     is_initialized_ = true;
     return true;
 }
 
 void VideoEncoder::Close()
 {
-    width_ = 0;
-    height_ = 0;
     pts_ = 0;
     is_initialized_ = false;
     if (converter_)
@@ -104,19 +100,28 @@ AVPacketPtr VideoEncoder::Encode(
     quint8 const* data, quint32 width, quint32 height, quint32 data_size, qint64 pts)
 {
     //开始编码
-    if (!is_initialized_)
+    if (!is_initialized_ || !data || width > (std::numeric_limits<int>::max)() ||
+        height > (std::numeric_limits<int>::max)())
     {
         return nullptr;
     }
 
-    //此外我们需要去初始化转换器，如果这个输入宽高跟目标不一致我们就需要创建转换器
-    if (width_ != width || height_ != height || !converter_)
+    const auto inputWidth = static_cast<int>(width);
+    const auto inputHeight = static_cast<int>(height);
+    const auto inputFormat = static_cast<AVPixelFormat>(config_.video.format);
+    const int requiredSize = av_image_get_buffer_size(inputFormat, inputWidth, inputHeight, 1);
+    if (requiredSize <= 0 || data_size < static_cast<quint32>(requiredSize))
+    {
+        return nullptr;
+    }
+
+    if (!converter_ || rgba_frame_->width != inputWidth || rgba_frame_->height != inputHeight)
     {
         converter_.reset(new VideoConverter());
         //初始化视频转换器
-        if (!converter_->Open(width,
-                              height,
-                              (AVPixelFormat)config_.video.format,
+        if (!converter_->Open(inputWidth,
+                              inputHeight,
+                              inputFormat,
                               codecContext_->width,
                               codecContext_->height,
                               codecContext_->pix_fmt))
@@ -127,25 +132,27 @@ AVPacketPtr VideoEncoder::Encode(
             return nullptr;
         }
 
-        rgba_frame_->width = width_;
-        rgba_frame_->height = height_;
-        //指定格式
-        rgba_frame_->format = config_.video.format;
+        av_frame_unref(rgba_frame_.get());
+        rgba_frame_->width = inputWidth;
+        rgba_frame_->height = inputHeight;
+        rgba_frame_->format = inputFormat;
         //获取内存
         if (av_frame_get_buffer(rgba_frame_.get(), 32) != 0)  //四字节rgba
         {
+            converter_.reset();
             return nullptr;
         }
     }
 
-    //我们将输入数据转到这个rgbaframe来去转换
-    memcpy(rgba_frame_->data[0], data, data_size);
-
-    //转换
-    if (!converter_)
+    uint8_t* packedData[4]{};
+    int packedStride[4]{};
+    if (av_image_fill_arrays(packedData, packedStride, data, inputFormat, inputWidth, inputHeight, 1) < 0)
     {
         return nullptr;
     }
+    const uint8_t* sourceData[4]{packedData[0], packedData[1], packedData[2], packedData[3]};
+    av_image_copy(rgba_frame_->data, rgba_frame_->linesize, sourceData, packedStride,
+                  inputFormat, inputWidth, inputHeight);
 
     //开始转换
     //准备输出

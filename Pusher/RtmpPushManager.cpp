@@ -58,18 +58,20 @@ bool RtmpPushManager::Init()
 
     // 视频编码
     h264_encoder_.reset(new H264Encoder());
-    if (!h264_encoder_->Open(2560,
-                             1440,
+    if (!h264_encoder_->Open(screen_Capture_->GetWidth(),
+                             screen_Capture_->GetHeight(),
                              30,
                              80000,
-                             AV_PIX_FMT_BGRA))  // 这个分辨率大家要根据自己电脑来设置
+                             AV_PIX_FMT_BGRA))
     {
+        qWarning() << "H.264 编码器初始化失败";
         return false;
     }
     // 音频采集
     audio_Capture_.reset(new AudioCapture());
     if (!audio_Capture_->Init())
     {
+        qWarning() << "默认音频播放设备采集初始化失败";
         return false;
     }
     // 音频编码
@@ -78,6 +80,7 @@ bool RtmpPushManager::Init()
     if (!aac_encoder_->Open(
             audio_Capture_->GetSamplerate(), audio_Capture_->GetChannels(), AV_SAMPLE_FMT_S16, 64))
     {
+        qWarning() << "AAC 编码器初始化失败";
         return false;
     }
     // 获取音频视频编码参数

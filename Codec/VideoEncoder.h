@@ -19,8 +19,6 @@ public:
 
 private:
     qint64 pts_;
-    quint32 width_;
-    quint32 height_;
     bool force_idr_;
     AVFramePtr rgba_frame_;
     AVPacketPtr h264_packet_;
