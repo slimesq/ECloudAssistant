@@ -4,11 +4,13 @@
 #include "PullerWgt.h"
 #include "SigConnection.h"
 
+struct ClientEndpoint;
+
 class RemoteManager : public RtmpPushManager
 {
 public:
     ~RemoteManager();
-    RemoteManager();
+    explicit RemoteManager(const ClientEndpoint& rtmp);
     RemoteManager(RemoteManager&&) = delete;
     RemoteManager(RemoteManager const&) = delete;
     RemoteManager& operator=(RemoteManager&&) = delete;
@@ -26,6 +28,7 @@ private:
     void Close();
 
 private:
+    QString const rtmpPublishPrefix_;
     std::unique_ptr<PullerWgt> pullerWgt_;
     std::unique_ptr<EventLoop> event_loop_;
     std::shared_ptr<SigConnection> sig_conn_;

@@ -1,6 +1,6 @@
 # ECloudAssistant 阶段四：Winsock 与客户端事件循环学习讲义
 
-> 对应[项目学习规划的阶段四](项目学习规划.md#stage-4)。参考用时：8～12 小时，额外基础补学、环境准备与排障另计。
+> 对应[项目学习规划的阶段四](项目学习规划.md#stage-4)。源码与实践参考用时：8～12 小时；本讲基础在阶段内学习，计入规划的基础预算，环境准备与排障另计。
 >
 > 本阶段沿调度、收包、立即发送、可写续发和关闭路径阅读客户端自建网络组件。已有 Linux socket/epoll、TCP 字节流与缓冲知识直接复用，先补 Winsock 差异，再核对项目怎样实现这些职责。
 
@@ -36,13 +36,15 @@
 | 4 | [TcpConnection.cpp](../Net/TcpConnection.cpp)、[BufferReader.cpp](../Net/BufferReader.cpp)、[BufferWriter.cpp](../Net/BufferWriter.cpp) | 一次读写、缓冲消费和发送续传 |
 | 5 | 调度器头文件、`Close()`、`Quit()`、[Timer.cpp](../Net/Timer.cpp) | 注销能否抵达实现，线程何时结束，定时器怎样接入 |
 
-ENET 阶段三、四的就绪通知和缓冲理论直接复用。阅读时同时核对组件承担什么职责，以及现有代码实际完成了哪些动作。
+ENET [阶段三的就绪通知](../../ENET/docs/阶段03_epoll与事件循环学习讲义.md)与[阶段四的收发缓冲](../../ENET/docs/阶段04_TCP连接收发缓冲区与背压学习讲义.md)直接复用。阅读时同时核对组件承担什么职责，以及现有代码实际完成了哪些动作。
+
+<a id="foundation"></a>
 
 ## 2. 先补 Winsock 差异
 
 ### 2.1 初始化、类型、错误与关闭
 
-先对照微软的 [Complete Winsock Client Code](https://learn.microsoft.com/en-us/windows/win32/winsock/complete-client-code)，认出以下顺序：
+先认出下面的使用顺序，再读第 2.3 节的本地完整例子；无需先跳转到外部示例。微软 [Complete Winsock Client Code](https://learn.microsoft.com/en-us/windows/win32/winsock/complete-client-code) 作为选读出处保留：
 
 ```text
 WSAStartup → socket → connect → send/recv
@@ -87,6 +89,108 @@ GUI 入口
 `SocketUtil::SetNonBlock()` 内部将 `on` 设为 1，再调用 `ioctlsocket(sockfd, FIONBIO, &on)`。控制模式的是 `on` 的值：非零表示启用非阻塞，0 表示恢复阻塞，见 [Winsock FIONBIO](https://learn.microsoft.com/en-us/windows/win32/winsock/winsock-ioctls#fionbio)。
 
 当前非阻塞、发送缓冲和 keepalive 设置均未检查返回值。因此应区分“尝试设置”和“已经确认设置成功”。本阶段先认识实际顺序，不要求改造连接状态机或另建示例服务。
+
+### 2.3 一个完整的 Winsock 最小客户端
+
+下面是独立的 `winsock_demo.cpp`。它使用阻塞 socket，向本机教学 echo 服务发送 4 字节 `ping`，再读取服务返回的数据；**echo 服务若不存在，连接失败就是正常的观察结果**。不需要搭服务才能读懂本例，也不要把这段文本请求发给 ENET 的二进制协议端口。
+
+```cpp
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h> // 在可能包含 Windows.h 的其他头文件之前
+#include <ws2tcpip.h>
+#include <iostream>
+
+struct WsaSession {
+    WSADATA data{};
+    int status{WSAStartup(MAKEWORD(2, 2), &data)};
+    ~WsaSession() { if (status == 0) WSACleanup(); }
+};
+
+struct SocketOwner {
+    SOCKET value{INVALID_SOCKET};
+    ~SocketOwner() { if (value != INVALID_SOCKET) closesocket(value); }
+};
+
+int main()
+{
+    WsaSession session; // 先创建，最后销毁；覆盖全部 socket 使用期
+    if (session.status != 0) {
+        std::cerr << "WSAStartup error: " << session.status << '\n';
+        return 1;
+    }
+    SocketOwner socket;
+    socket.value = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (socket.value == INVALID_SOCKET) {
+        std::cerr << "socket error: " << WSAGetLastError() << '\n';
+        return 1;
+    }
+
+    sockaddr_in peer{};
+    peer.sin_family = AF_INET;
+    peer.sin_port = htons(12345); // 网络地址结构中的端口采用网络字节序
+    if (InetPtonA(AF_INET, "127.0.0.1", &peer.sin_addr) != 1)
+        return 1;
+    if (::connect(socket.value, reinterpret_cast<sockaddr*>(&peer),
+                  static_cast<int>(sizeof(peer))) == SOCKET_ERROR) {
+        std::cerr << "connect error: " << WSAGetLastError() << '\n';
+        return 1;
+    }
+
+    DWORD timeoutMs = 1500; // 只限制后面的阻塞接收，不是 connect 超时
+    if (setsockopt(socket.value, SOL_SOCKET, SO_RCVTIMEO,
+                   reinterpret_cast<char const*>(&timeoutMs), sizeof(timeoutMs))
+        == SOCKET_ERROR) {
+        std::cerr << "timeout option error: " << WSAGetLastError() << '\n';
+        return 1;
+    }
+
+    char const request[] = "ping";
+    int sent = 0;
+    while (sent < 4) {
+        int n = send(socket.value, request + sent, 4 - sent, 0);
+        if (n == SOCKET_ERROR) {
+            std::cerr << "send error: " << WSAGetLastError() << '\n';
+            return 1;
+        }
+        if (n == 0) return 1; // 本次没有取得进展，不无限重试
+        sent += n;
+    }
+    if (shutdown(socket.value, SD_SEND) == SOCKET_ERROR) {
+        std::cerr << "shutdown error: " << WSAGetLastError() << '\n';
+        return 1;
+    }
+
+    char buffer[64];
+    for (;;) {
+        int n = recv(socket.value, buffer, sizeof(buffer), 0);
+        if (n > 0) {
+            std::cout.write(buffer, n); // recv 不会自动补字符串结束符
+        } else if (n == 0) {
+            break; // 对端有序关闭了发送方向
+        } else {
+            std::cerr << "recv error: " << WSAGetLastError() << '\n';
+            return 1; // 包括等待超时，本教学程序选择结束并清理
+        }
+    }
+} // 先 closesocket，再 WSACleanup；提前 return 也遵循该顺序
+```
+
+可在阶段零的 Windows MSVC x64 开发终端中编译：
+
+```powershell
+cl /nologo /EHsc /std:c++17 /utf-8 winsock_demo.cpp ws2_32.lib
+```
+
+两个结构只演示单次局部所有权，在本例中没有复制或共享。它们是教学代码，不是当前 `TcpSocket` 的实现。要回到项目时，比较它们与现有“`int` 句柄、析构未关闭、初始化失败未阻止继续执行”的差异。
+
+本例的阻塞 `recv` 可能等待；项目后来调用 `FIONBIO` 开启非阻塞后，则会在暂时没有数据时返回 `SOCKET_ERROR/WSAEWOULDBLOCK`，由后续就绪事件再尝试。不能给它写一个不退让的 while 重试，也不能把它当作对端关闭。
+
+基础自查与答案：
+
+1. `send` 第一次只返回 2，剩余从哪里发？从 `request + 2` 发余下 2 字节，不能重发开头。
+2. `recv` 返回 3，能当 C 字符串打印吗？不能保证；只保证前 3 字节有效，应按长度处理。
+3. `shutdown(SD_SEND)` 后能否接收？可以，它只关闭本机发送方向，句柄仍要关闭。
+4. `WSAStartup` 失败后要用 `WSAGetLastError()` 取失败码吗？不用，它已直接返回错误码，本例也不对失败初始化调用配对清理。
 
 ## 3. 调度对象、连接与线程
 
@@ -400,7 +504,7 @@ Channel 中的回调 ──捕获裸 this──> TcpConnection
 
 ## 9. 用一次路径观察或索引推演核对
 
-先对照微软官方 client 认识初始化、错误判断和关闭即可。有现成 echo 服务时可复用官方样例观察；没有现成服务，不另搭一个服务作为读项目的前提。
+先读第 2 节的本地完整客户端，认识初始化、错误判断和关闭。有现成 echo 服务时可用本讲例子观察；没有现成服务，完成字段与返回值推演即可。外部官方样例只作选读，不是进入项目源码的前置任务。
 
 已有可用的自建网络连接和调试器时，选择一条路径：
 

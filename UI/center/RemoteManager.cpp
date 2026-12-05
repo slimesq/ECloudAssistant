@@ -1,4 +1,5 @@
 ﻿#include "RemoteManager.h"
+#include "ClientConfig.h"
 #include <QDebug>
 
 RemoteManager::~RemoteManager()
@@ -6,7 +7,11 @@ RemoteManager::~RemoteManager()
     Close();
 }
 
-RemoteManager::RemoteManager() : pullerWgt_(nullptr), event_loop_(nullptr), sig_conn_(nullptr)
+RemoteManager::RemoteManager(const ClientEndpoint& rtmp)
+    : rtmpPublishPrefix_(QStringLiteral("rtmp://%1:%2/live/").arg(rtmp.ip).arg(rtmp.port)),
+      pullerWgt_(nullptr),
+      event_loop_(nullptr),
+      sig_conn_(nullptr)
 {
     //创建事件循环
     event_loop_.reset(new EventLoop(2));
@@ -26,8 +31,11 @@ void RemoteManager::Init(QString const& sigIp, uint16_t port, QString const& cod
     }
     qDebug() << "连接信令服务器成功";
     //生成一个信令连接器
-    sig_conn_.reset(new SigConnection(
-        event_loop_->GetTaskScheduler().get(), tcp_socket.GetSocket(), code));  //默认被控端
+    sig_conn_.reset(new SigConnection(event_loop_->GetTaskScheduler().get(),
+                                      tcp_socket.GetSocket(),
+                                      code,
+                                      SigConnection::CONTROLLED,
+                                      rtmpPublishPrefix_));
     sig_conn_->SetStopStreamCallBack([this]() { this->HandleStopStream(); });
     sig_conn_->SetStartStreamCallBack(
         [this](QString const& streamAddr) { return this->HandleStartStream(streamAddr); });

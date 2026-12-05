@@ -58,6 +58,15 @@ endforeach()
 set(PROJECT_SOURCES ${PROJECT_ROOT_SOURCES} ${PROJECT_MODULE_SOURCES} res.qrc)
 
 add_executable(ECloudAssistant WIN32 ${PROJECT_SOURCES})
+add_custom_target(ECloudAssistantConfig
+    COMMAND "${CMAKE_COMMAND}"
+        "-Dconfig_template=${CMAKE_CURRENT_SOURCE_DIR}/config/servers.conf"
+        "-Dconfig_path=$<TARGET_FILE_DIR:ECloudAssistant>/config/servers.conf"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SeedClientConfig.cmake"
+    COMMENT "Preparing the client server configuration"
+    VERBATIM)
+add_dependencies(ECloudAssistant ECloudAssistantConfig)
+
 set_target_properties(ECloudAssistant PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON

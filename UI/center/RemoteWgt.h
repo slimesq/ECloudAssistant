@@ -9,7 +9,7 @@ class RemoteWgt : public QWidget
 {
     Q_OBJECT
 public:
-    explicit RemoteWgt(QWidget* parent = nullptr);
+    explicit RemoteWgt(const ClientEndpoint& rtmp, QWidget* parent = nullptr);
 public slots:
     void handleLogined(std::string const ip, uint16_t port);
 

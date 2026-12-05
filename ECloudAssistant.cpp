@@ -5,14 +5,14 @@
 #include <QMouseEvent>
 #include <QGridLayout>
 
-ECloudAssistant::ECloudAssistant(QWidget* parent) : QWidget(parent)
+ECloudAssistant::ECloudAssistant(const ClientConfig& config, QWidget* parent) : QWidget(parent)
 {
     setWindowFlag(Qt::FramelessWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
     setFixedSize(800, 540);
     setStyleSheet("background-color: #121212");
 
-    mainWgt_ = new MainWgt(this);
+    mainWgt_ = new MainWgt(config, this);
     titleWgt_ = new TitleWgt(this);
     listWgt_ = new ListInfoWgt(this);
 

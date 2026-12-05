@@ -27,7 +27,8 @@ public:
     SigConnection(TaskScheduler* scheduler,
                   int sockfd,
                   QString const& code,
-                  UserType const& type = CONTROLLED);
+                  UserType const& type,
+                  QString const& rtmpPublishPrefix = {});
     virtual ~SigConnection();
     inline bool isIdle()
     {
@@ -80,6 +81,7 @@ private:
     State state_;
     QString code_ = "";
     UserType const type_;
+    QString const rtmpPublishPrefix_;
     QScreen* screen_ = nullptr;
     StopStreamCallBack stopStreamCb_ = []() {};
     StartStreamCallBack startStreamCb_ = [](QString const&) -> bool { return true; };

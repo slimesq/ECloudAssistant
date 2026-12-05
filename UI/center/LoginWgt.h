@@ -7,11 +7,13 @@
 #include <QWidget>
 #include "defin.h"
 
+struct ClientEndpoint;
+
 class LoginWgt : public QWidget
 {
     Q_OBJECT
 public:
-    explicit LoginWgt(QWidget* parent = nullptr);
+    explicit LoginWgt(const ClientEndpoint& load, QWidget* parent = nullptr);
 signals:
     void sig_logined(std::string const ip, uint16_t port);
 protected slots:

@@ -3,13 +3,14 @@
 #include <QWidget>
 #include <QStackedWidget>
 
+struct ClientConfig;
 class LoginWgt;
 class RemoteWgt;
 class MainWgt : public QWidget
 {
     Q_OBJECT
 public:
-    explicit MainWgt(QWidget* parent = nullptr);
+    explicit MainWgt(const ClientConfig& config, QWidget* parent = nullptr);
 public slots:
     void slot_ItemClicked(int index);
 

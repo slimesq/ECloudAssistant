@@ -2,6 +2,8 @@
 #define ECLOUDASSISTANT_H
 
 #include <QWidget>
+
+struct ClientConfig;
 class MainWgt;
 class TitleWgt;
 class ListInfoWgt;
@@ -11,7 +13,7 @@ class ECloudAssistant : public QWidget
     Q_OBJECT
 
 public:
-    ECloudAssistant(QWidget* parent = nullptr);
+    explicit ECloudAssistant(const ClientConfig& config, QWidget* parent = nullptr);
     ~ECloudAssistant();
 
 protected:

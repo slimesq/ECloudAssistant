@@ -1,8 +1,9 @@
 ﻿#include "MainWgt.h"
+#include "ClientConfig.h"
 #include "RemoteWgt.h"
 #include "LoginWgt.h"
 
-MainWgt::MainWgt(QWidget* parent) : QWidget{parent}
+MainWgt::MainWgt(const ClientConfig& config, QWidget* parent) : QWidget{parent}
 {
     setWindowFlag(Qt::FramelessWindowHint);
     setAttribute(Qt::WA_StyledBackground);
@@ -10,8 +11,8 @@ MainWgt::MainWgt(QWidget* parent) : QWidget{parent}
 
     stackWgt_ = new QStackedWidget(this);
     stackWgt_->setFixedSize(600, 510);
-    login_ = new LoginWgt(this);
-    remoteWgt_ = new RemoteWgt(this);
+    login_ = new LoginWgt(config.load, this);
+    remoteWgt_ = new RemoteWgt(config.rtmp, this);
     deviceWgt_ = new QWidget(this);
     settingWgt_ = new QWidget(this);
 

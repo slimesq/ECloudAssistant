@@ -9,8 +9,13 @@ int streamIndex = 1;
 SigConnection::SigConnection(TaskScheduler* scheduler,
                              int sockfd,
                              QString const& code,
-                             UserType const& type)
-    : TcpConnection(scheduler, sockfd), state_(NONE), type_(type), code_(code)
+                             UserType const& type,
+                             QString const& rtmpPublishPrefix)
+    : TcpConnection(scheduler, sockfd),
+      state_(NONE),
+      code_(code),
+      type_(type),
+      rtmpPublishPrefix_(rtmpPublishPrefix)
 {
     //设置回调函数
     SetReadCallback([this](std::shared_ptr<TcpConnection> conn, BufferReader& buffer) {
@@ -193,7 +198,7 @@ void SigConnection::doCreateStream(packet_head const* data)
     {
         CreateStreamReply_body reply;
         //准备一个流地址
-        QString streamAddr = "rtmp://192.168.31.30:1935/live/" + QString::number(++streamIndex);
+        QString streamAddr = rtmpPublishPrefix_ + QString::number(++streamIndex);
         //开始推流
         if (startStreamCb_)
         {

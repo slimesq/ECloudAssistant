@@ -1,18 +1,23 @@
-﻿#include "RtmpPushManager.h"
+﻿#include "ClientConfig.h"
 #include "ECloudAssistant.h"
 #include <QApplication>
-#include "PullerWgt.h"
+#include <QDir>
+#include <QMessageBox>
 
 int main(int argc, char* argv[])
 {
-    QApplication a(argc, argv);
-    ECloudAssistant w;
-    w.show();
-    //    EventLoop loop(2);
-    //    PullerWgt w(nullptr);
-    //    w.Open("rtmp://192.168.31.30:1935/live/01");
-    //    w.show();
-    //    RtmpPushManager push;
-    //    push.Open("rtmp://192.168.31.30:1935/live/01");
-    return a.exec();
+    QApplication app(argc, argv);
+    const auto path = QDir(QCoreApplication::applicationDirPath())
+                          .filePath(QStringLiteral("config/servers.conf"));
+    QString error;
+    const auto config = ClientConfig::Load(path, error);
+    if (!config)
+    {
+        QMessageBox::critical(nullptr, QStringLiteral("ECloudAssistant 配置错误"), error);
+        return 1;
+    }
+
+    ECloudAssistant window(*config);
+    window.show();
+    return app.exec();
 }

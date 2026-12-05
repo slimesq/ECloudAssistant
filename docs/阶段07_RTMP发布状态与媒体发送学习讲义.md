@@ -15,7 +15,7 @@
 
 ### 1.1 先复用共同基础，再读客户端差异
 
-你此前没有 RTMP 基础，应先完成 ENET [阶段八共同基础](https://github.com/slimesq/ENET/blob/main/docs/项目学习规划.md#rtmp-foundation)中的简单握手、Message/Chunk、三个 ID、AMF0 和离线样例。已完成的部分直接复用，不重复编写握手器、AMF 编码器或另搭服务。
+共同基础在本机的 [ENET 阶段八讲义](../../ENET/docs/阶段08_RTMP握手Chunk与AMF学习讲义.md)。首次接触 RTMP 时按该讲义开头的顺序学习握手、Message/Chunk、三个 ID 与 AMF0，最后用第 6 节的离线样例核对字节。学过后直接从本讲第 2 节进入客户端的发布过程。后文协议规范链接供选读。
 
 AVC 即 H.264。本讲再补客户端实际使用的发布应答、AVC/AAC 负载与发送条件。原始图像、PCM、NAL、编码配置和 Packet 寿命复用[客户端阶段六](阶段06_屏幕音频采集与编码学习讲义.md)；TCP 立即写、可写续发和队列复用[阶段四](阶段04_Winsock与客户端事件循环学习讲义.md)。
 
@@ -378,7 +378,7 @@ Publisher::Close
 
 已有可用连接与调试条件时，任选一个观察点：发布应答进入 `HandleOnStatus` 时查看 code 与状态；或在 `SendVideoData / SendAudioData` 看消息类型，再跟到 `CreateChunk`。没有运行条件时完成上述静态推演即可，不要求为本阶段另搭服务、重写协议组件或制造所有失败。
 
-完整一推一拉、配置与媒体能否被消费，以及正常停止的验收，继续复用 ENET [阶段十二](https://github.com/slimesq/ENET/blob/main/docs/项目学习规划.md#stage-12)。
+完整一推一拉、配置与媒体能否被消费，以及正常停止的验收，继续复用 ENET [阶段十二](../../ENET/docs/项目学习规划.md#stage-12)。
 
 ## 10. 完成标准与后续衔接
 

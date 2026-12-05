@@ -1,7 +1,9 @@
 ﻿#include "LoginWgt.h"
+#include "ClientConfig.h"
 #include <QVBoxLayout>
 #include "StyleLoader.h"
 #include <QDateTime>
+#include <QDebug>
 #include <cstring>
 
 uint64_t GetTimeStamp()
@@ -11,7 +13,7 @@ uint64_t GetTimeStamp()
     return static_cast<uint64_t>(timestamp);
 }
 
-LoginWgt::LoginWgt(QWidget* parent) : QWidget{parent}
+LoginWgt::LoginWgt(const ClientEndpoint& load, QWidget* parent) : QWidget{parent}
 {
     setWindowFlag(Qt::FramelessWindowHint);
     setAttribute(Qt::WA_StyledBackground);
@@ -36,7 +38,7 @@ LoginWgt::LoginWgt(QWidget* parent) : QWidget{parent}
     //关联信号与槽
     connect(socket_, SIGNAL(readyRead()), this, SLOT(ReadData()));
     //连接负载
-    socket_->connectToHost("192.168.31.30", 8523);
+    socket_->connectToHost(load.ip, load.port);
     if (socket_->waitForConnected(1000))
     {
         is_connect_ = true;
@@ -44,7 +46,11 @@ LoginWgt::LoginWgt(QWidget* parent) : QWidget{parent}
         info.timestamp = GetTimeStamp();
         socket_->write((char const*)&info, info.len);
         socket_->flush();
-        qDebug() << "连接负载成功";
+        qDebug() << "连接负载成功" << load.ip << load.port;
+    }
+    else
+    {
+        qWarning() << "连接负载失败" << load.ip << load.port << socket_->errorString();
     }
 
     this->setObjectName("Loginer");

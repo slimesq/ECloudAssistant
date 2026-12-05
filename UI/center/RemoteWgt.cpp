@@ -2,7 +2,7 @@
 #include <QVBoxLayout>
 #include "StyleLoader.h"
 
-RemoteWgt::RemoteWgt(QWidget* parent) : QWidget{parent}
+RemoteWgt::RemoteWgt(const ClientEndpoint& rtmp, QWidget* parent) : QWidget{parent}
 {
     setWindowFlag(Qt::FramelessWindowHint);
     setAttribute(Qt::WA_StyledBackground);
@@ -11,7 +11,7 @@ RemoteWgt::RemoteWgt(QWidget* parent) : QWidget{parent}
     selfCodeEdit_ = new QLineEdit(this);
     rmoteCodeEdit_ = new QLineEdit(this);
     startRmoteBtn_ = new QPushButton(QString("开始远程"), this);
-    manager_.reset(new RemoteManager());
+    manager_.reset(new RemoteManager(rtmp));
 
     selfCodeEdit_->setText("345");
 
