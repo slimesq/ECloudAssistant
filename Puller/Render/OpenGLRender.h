@@ -30,6 +30,7 @@ protected:
     virtual void paintGL() override;
 
 private:
+    void UpdateVideoRect();
     void repaintTexYUV420P(AVFramePtr frame);
     void initTexYUV420P(AVFramePtr frame);
     void freeTexYUV420P();
@@ -46,9 +47,8 @@ private:
     GLuint VBO = 0;
     GLuint VAO = 0;
     GLuint EBO = 0;
+    AVFramePtr pendingFrame_;
     QSize m_size;
-    QSizeF m_zoomSize;
     QRect m_rect;
-    QPointF m_pos;
 };
 #endif  // OPENGLRENDER_H

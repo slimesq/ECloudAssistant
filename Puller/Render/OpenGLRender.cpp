@@ -3,6 +3,7 @@
 #include <QMovie>
 #include <QShowEvent>
 #include <QResizeEvent>
+#include <utility>
 #include "defin.h"
 
 static GLfloat vertices[] = {1.0f,  1.0f,  0.0f, 1.0f, 1.0f, 1.0f,  -1.0f, 0.0f, 1.0f, 0.0f,
@@ -13,9 +14,6 @@ static GLuint indices[] = {0, 1, 3, 1, 2, 3};
 
 OpenGLRender::OpenGLRender(QWidget* parent, Qt::WindowFlags f) : QOpenGLWidget(parent, f)
 {
-    m_pos = QPoint(0, 0);
-    m_zoomSize = QSize(0, 0);
-    m_rect.setRect(0, 0, 0, 0);
     this->setMouseTracking(true);
     label_ = new QLabel(this);
     label_->setAlignment(Qt::AlignCenter);
@@ -39,18 +37,18 @@ OpenGLRender::~OpenGLRender()
     this->makeCurrent();
     //释放纹理
     freeTexYUV420P();
-    //释放上下文
-    this->doneCurrent();
+    delete program_;
     //释放VBO,EBO,VAO
     glDeleteBuffers(1, &VBO);
     glDeleteBuffers(1, &EBO);
     glDeleteVertexArrays(1, &VAO);
+    this->doneCurrent();
 }
 
 void OpenGLRender::Repaint(AVFramePtr frame)
 {
     //重绘视频数据
-    if (!frame || frame->width == 0 || frame->height == 0)
+    if (!frame || frame->width <= 0 || frame->height <= 0)
     {
         return;
     }
@@ -61,10 +59,8 @@ void OpenGLRender::Repaint(AVFramePtr frame)
         delete label_;
         label_ = nullptr;
     }
-    //更新yuv纹理
-    repaintTexYUV420P(frame);
-    //调用这个paintGL()来去绘制
-    this->update();  //调用这个update()会自动调用这个paintGL
+    pendingFrame_ = std::move(frame);
+    update();
 }
 
 bool OpenGLRender::GetPosRatio(MouseMove_Body& body)
@@ -180,29 +176,19 @@ void OpenGLRender::resizeGL(int w, int h)
     {
         label_->resize(w, h);
     }
-    //缩放实现
-    if (m_size.width() < 0 || m_size.height() < 0)
+    UpdateVideoRect();
+}
+
+void OpenGLRender::UpdateVideoRect()
+{
+    if (m_size.isEmpty() || size().isEmpty())
     {
+        m_rect = {};
         return;
     }
 
-    //计算显示图片窗口大小，来实现长宽等比缩放
-    if ((double(w) / h) < (double(m_size.width()) / m_size.height()))
-    {
-        //更新大小
-        m_zoomSize.setWidth(w);
-        m_zoomSize.setHeight(((double(w) / m_size.width()) * m_size.height()));  //来去缩放大小
-    }
-    else
-    {
-        m_zoomSize.setHeight(h);
-        m_zoomSize.setWidth(((double(h) / m_size.height()) * m_size.width()));
-    }
-    //更新位置pos
-    m_pos.setX(double(w - m_zoomSize.width()) / 2);
-    m_pos.setY(double(h - m_zoomSize.height()) / 2);
-    m_rect.setRect(m_pos.x(), m_pos.y(), m_zoomSize.width(), m_zoomSize.height());
-    this->update(QRect(0, 0, w, h));
+    const QSize scaled = m_size.scaled(size(), Qt::KeepAspectRatio);
+    m_rect = QRect(QPoint((width() - scaled.width()) / 2, (height() - scaled.height()) / 2), scaled);
 }
 
 void OpenGLRender::paintGL()
@@ -210,18 +196,26 @@ void OpenGLRender::paintGL()
     //重绘制之前清空上一次颜色
     glClear(GL_COLOR_BUFFER_BIT);
 
-    //更新视图
-    glViewport(m_pos.x(), m_pos.y(), m_zoomSize.width(), m_zoomSize.height());
-    //绑定着色器，开始渲染
-    program_->bind();
-
-    //绑定纹理
-    if (texY_ && texU_ && texV_)
+    if (pendingFrame_)
     {
-        texY_->bind(0);
-        texU_->bind(1);
-        texV_->bind(2);
+        repaintTexYUV420P(std::move(pendingFrame_));
     }
+    if (m_rect.isEmpty() || !texY_ || !texU_ || !texV_ || !program_->bind())
+    {
+        return;
+    }
+
+    // 鼠标使用 Qt 逻辑坐标，OpenGL 视口以帧缓冲像素计，并从左下角起算。
+    const qreal scale = devicePixelRatioF();
+    const int left = qRound(m_rect.x() * scale);
+    const int top = qRound(m_rect.y() * scale);
+    const int right = qRound((m_rect.x() + m_rect.width()) * scale);
+    const int bottom = qRound((m_rect.y() + m_rect.height()) * scale);
+    glViewport(left, qRound(height() * scale) - bottom, right - left, bottom - top);
+
+    texY_->bind(0);
+    texU_->bind(1);
+    texV_->bind(2);
 
     //绑定VAO
     glBindVertexArray(VAO);
@@ -231,12 +225,9 @@ void OpenGLRender::paintGL()
     glBindVertexArray(0);
 
     //释放纹理
-    if (texY_ && texU_ && texV_)
-    {
-        texY_->release();
-        texU_->release();
-        texV_->release();
-    }
+    texY_->release();
+    texU_->release();
+    texV_->release();
     //释放这个着色器程序
     program_->release();
 }
@@ -289,7 +280,7 @@ void OpenGLRender::initTexYUV420P(AVFramePtr frame)
         m_size.setWidth(frame->width);
         m_size.setHeight(frame->height);
         //重置宽高
-        this->resizeGL(this->width(), this->height());
+        UpdateVideoRect();
     }
     if (!texU_)
     {
