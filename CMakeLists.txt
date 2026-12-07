@@ -109,8 +109,7 @@ if(TARGET Qt${QT_VERSION_MAJOR}::qmake)
 endif()
 
 if(QT_WINDEPLOYQT)
-    set(QT_DEPLOY_OPTIONS "$<IF:$<CONFIG:Debug>,--debug,--release>"
-        "$<IF:$<CONFIG:Debug>,--compiler-runtime,--no-compiler-runtime>")
+    set(QT_DEPLOY_OPTIONS "$<IF:$<CONFIG:Debug>,--debug,--release>" --compiler-runtime)
     if(FFMPEG_RUNTIME_DLLS AND QT_VERSION_MAJOR EQUAL 6 AND Qt6_VERSION VERSION_GREATER_EQUAL "6.7")
         list(APPEND QT_DEPLOY_OPTIONS --no-ffmpeg)
     endif()
