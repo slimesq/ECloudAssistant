@@ -37,7 +37,7 @@ protected:
 private:
     std::atomic_bool exit_{false};
     std::atomic_bool isConnect{false};
-    EventLoop* loop_ = nullptr;
+    std::unique_ptr<EventLoop> m_loop;
     std::unique_ptr<AACEncoder> aac_encoder_;
     std::unique_ptr<H264Encoder> h264_encoder_;
     std::shared_ptr<RtmpPublisher> pusher_;

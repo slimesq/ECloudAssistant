@@ -66,7 +66,7 @@ WSAStartup → socket → connect → send/recv
 
 `WSAStartup` 是一个例外：它自己返回错误码，0 表示成功，不能按普通 socket 操作的错误获取方式处理。初始化作用于进程中的 Winsock 使用期，不要求每条调度线程或每个连接分别初始化；由明确的使用期管理保证成功调用与清理配对。参见 [WSAStartup](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsastartup)、[Winsock 错误处理](https://learn.microsoft.com/en-us/windows/win32/winsock/handling-winsock-errors)。
 
-当前 `TaskScheduler` 构造函数用 `call_once` 发起一次初始化，但失败分支调用了 `WSACleanup`，没有阻止对象继续构造，成功路径也未在这里配对清理。
+客户端在 [main.cpp](../main.cpp) 中通过 `WinsockSession` 请求 Winsock 2.2。若 `WSAStartup` 返回非零，界面显示该错误码，程序在创建主窗口和网络线程之前退出。初始化成功后，`WinsockSession` 保持到主窗口和 `QApplication` 销毁之后，统一调用一次 `WSACleanup`。这时连接已关闭，信令与 RTMP 推流的调度线程也已结束。具体等待顺序见[阶段九](./阶段09_线程停止与资源释放学习讲义.md#71-remotemanager-的实际析构顺序)。
 
 当前 `TcpSocket / Channel / BufferReader / BufferWriter` 等接口仍用 `int` 传递句柄。Win64 的 `SOCKET` 不能无条件装进 `int`，有效值也可能为 0；这是需要识别的移植缺口，见 [Socket Data Type](https://learn.microsoft.com/en-us/windows/win32/winsock/socket-data-type-2)。
 

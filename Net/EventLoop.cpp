@@ -80,19 +80,24 @@ void EventLoop::Loop()
     }
 }
 
-void EventLoop::Quit()
+void EventLoop::stopAndJoin()
 {
-    for (auto iter : task_schedulers_)
+    for (const auto& scheduler : this->task_schedulers_)
     {
-        iter->Stop();
+        scheduler->Stop();
     }
-    for (auto iter : threads_)
+    for (const auto& worker : this->threads_)
     {
-        if (iter->joinable())
+        if (worker->joinable())
         {
-            iter->join();
+            worker->join();
         }
     }
-    task_schedulers_.clear();
-    threads_.clear();
+    this->threads_.clear();
+}
+
+void EventLoop::Quit()
+{
+    this->stopAndJoin();
+    this->task_schedulers_.clear();
 }

@@ -4,7 +4,8 @@
 
 RemoteManager::~RemoteManager()
 {
-    ResetSession();
+    this->event_loop_->stopAndJoin();
+    this->closeRemoteConnections();
 }
 
 RemoteManager::RemoteManager(const ClientEndpoint& rtmp)
@@ -75,11 +76,16 @@ bool RemoteManager::HandleStartStream(QString const& streamAddr)
 
 void RemoteManager::ResetSession()
 {
-    pullerWgt_.reset();
-    if (sig_conn_)
-    {
-        sig_conn_->DisConnect();
-        sig_conn_.reset();
-    }
+    this->closeRemoteConnections();
     RtmpPushManager::Close();
+}
+
+void RemoteManager::closeRemoteConnections()
+{
+    this->pullerWgt_.reset();
+    if (this->sig_conn_)
+    {
+        this->sig_conn_->DisConnect();
+        this->sig_conn_.reset();
+    }
 }

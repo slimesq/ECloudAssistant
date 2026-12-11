@@ -26,6 +26,8 @@ protected:
     bool HandleStartStream(QString const& streamAddr);
 
 private:
+    void closeRemoteConnections();
+
     QString const rtmpPublishPrefix_;
     std::unique_ptr<PullerWgt> pullerWgt_;
     std::unique_ptr<EventLoop> event_loop_;

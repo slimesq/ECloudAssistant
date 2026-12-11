@@ -14,6 +14,8 @@ public:
     void UpdateChannel(ChannelPtr channel);
     void RemoveChannel(ChannelPtr& channel);
     void Loop();
+    // 等待调度线程退出，保留调度器供连接注销 Channel。
+    void stopAndJoin();
     void Quit();
 
 private:

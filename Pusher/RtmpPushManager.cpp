@@ -8,17 +8,12 @@
 
 RtmpPushManager::~RtmpPushManager()
 {
-    Close();
+    this->m_loop->stopAndJoin();
+    this->Close();
 }
 
-RtmpPushManager::RtmpPushManager()
-    : aac_encoder_(nullptr),
-      h264_encoder_(nullptr),
-      pusher_(nullptr),
-      audio_Capture_(nullptr),
-      screen_Capture_(nullptr)
+RtmpPushManager::RtmpPushManager() : m_loop{std::make_unique<EventLoop>(1)}
 {
-    loop_ = new EventLoop(1);
 }
 
 bool RtmpPushManager::Open(QString const& str)
@@ -46,7 +41,7 @@ bool RtmpPushManager::Open(QString const& str)
 bool RtmpPushManager::Init()
 {
     // 创建一个推流器
-    pusher_ = RtmpPublisher::Create(loop_);
+    pusher_ = RtmpPublisher::Create(this->m_loop.get());
     // 设置块大小
     pusher_->SetChunkSize(60000);
 
