@@ -7,7 +7,7 @@
 int streamIndex = 1;
 
 SigConnection::SigConnection(TaskScheduler* scheduler,
-                             int sockfd,
+                             SOCKET sockfd,
                              QString const& code,
                              UserType const& type,
                              QString const& rtmpPublishPrefix)

@@ -21,7 +21,7 @@ class RtmpPublisher;
 class RtmpConnection : public TcpConnection
 {
 public:
-    RtmpConnection(std::shared_ptr<RtmpPublisher> publisher, TaskScheduler* scheduler, int sockfd);
+    RtmpConnection(std::shared_ptr<RtmpPublisher> publisher, TaskScheduler* scheduler, SOCKET sockfd);
     virtual ~RtmpConnection();
 
     bool OnRead(BufferReader& buffer);
@@ -56,7 +56,7 @@ public:
     bool SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg);
 
 private:
-    RtmpConnection(TaskScheduler* scheduler, int sockfd, Rtmp* rtmp);
+    RtmpConnection(TaskScheduler* scheduler, SOCKET sockfd, Rtmp* rtmp);
     std::string app_;
     std::string stream_name_;
     std::string stream_path_;

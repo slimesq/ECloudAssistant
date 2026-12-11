@@ -42,7 +42,7 @@ bool BufferWriter::Append(char const* data, uint32_t size, uint32_t index)
     return true;
 }
 
-int BufferWriter::Send(int sockfd)
+int BufferWriter::Send(SOCKET sockfd)
 {
     int ret = 0;
     int count = 1;

@@ -2,6 +2,7 @@
 #define _BUFFERWRITER_H_
 #include <memory>
 #include <queue>
+#include <winsock2.h>
 
 void WriteUint32BE(char* p, uint32_t value);
 void WriteUint32LE(char* p, uint32_t value);
@@ -20,7 +21,7 @@ public:
 
     bool Append(std::shared_ptr<char> data, uint32_t size, uint32_t index = 0);
     bool Append(char const* data, uint32_t size, uint32_t index = 0);
-    int Send(int sockfd);
+    int Send(SOCKET sockfd);
 
     bool IsEmpty() const
     {

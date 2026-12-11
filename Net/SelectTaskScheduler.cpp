@@ -88,11 +88,6 @@ bool SelectTaskScheduler::HandleEvent()
     if (const std::lock_guard<std::mutex> lock(mutex_);
         is_fd_read_reset_ || is_fd_write_reset_ || is_fd_exp_reset_)
     {
-        if (is_fd_exp_reset_)
-        {
-            maxfd_ = 0;
-        }
-
         //遍历事件
         for (auto iter : channels_)
         {
@@ -115,11 +110,6 @@ bool SelectTaskScheduler::HandleEvent()
             if (is_fd_exp_reset_)
             {
                 FD_SET(fd, &fd_exp);
-                //更新最大的fd
-                if (fd > maxfd_)
-                {
-                    maxfd_ = fd;
-                }
             }
         }
         fd_read_reset = is_fd_read_reset_;
@@ -170,8 +160,9 @@ bool SelectTaskScheduler::HandleEvent()
     }
     // 有套接字就等就绪，超时后检查新注册的通道和定时器。
     timeval tv{0, pollIntervalMs * 1000};
-    int ret = select(maxfd_ + 1, &fd_read, &fd_write, &fd_exp, &tv);
-    if (ret < 0)
+    // Winsock 忽略 select 的 nfds 参数。
+    const int ret{select(0, &fd_read, &fd_write, &fd_exp, &tv)};
+    if (ret == SOCKET_ERROR)
     {
         Timer::Sleep(pollIntervalMs);
         return false;

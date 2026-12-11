@@ -11,11 +11,15 @@ Acceptor::~Acceptor()
 
 int Acceptor::Listen(std::string ip, uint16_t port)
 {
-    if (tcp_socket_->GetSocket() > 0)
+    if (this->tcp_socket_->GetSocket() != INVALID_SOCKET)
     {
         tcp_socket_->Close();
     }
-    int fd = tcp_socket_->Create();
+    const SOCKET fd{this->tcp_socket_->Create()};
+    if (fd == INVALID_SOCKET)
+    {
+        return -1;
+    }
     channelPtr_.reset(new Channel(fd));
     SocketUtil::SetNonBlock(fd);
     SocketUtil::SetReuseAddr(fd);
@@ -39,7 +43,7 @@ int Acceptor::Listen(std::string ip, uint16_t port)
 
 void Acceptor::Close()
 {
-    if (tcp_socket_->GetSocket() > 0)
+    if (this->tcp_socket_->GetSocket() != INVALID_SOCKET)
     {
         loop_->RemoveChannel(channelPtr_);
         tcp_socket_->Close();
@@ -48,8 +52,8 @@ void Acceptor::Close()
 
 void Acceptor::OnAccept()
 {
-    int fd = tcp_socket_->Accept();
-    if (fd > 0)
+    const SOCKET fd{this->tcp_socket_->Accept()};
+    if (fd != INVALID_SOCKET)
     {
         if (new_connectCb_)
         {

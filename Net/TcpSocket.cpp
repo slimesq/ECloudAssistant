@@ -1,39 +1,39 @@
 ﻿#include "TcpSocket.h"
 
-void SocketUtil::SetNonBlock(int sockfd)
+void SocketUtil::SetNonBlock(SOCKET sockfd)
 {
     unsigned long on = 1;
     ioctlsocket(sockfd, FIONBIO, &on);
 }
 
-void SocketUtil::SetBlock(int sockfd)
+void SocketUtil::SetBlock(SOCKET sockfd)
 {
     unsigned long on = 0;
     ioctlsocket(sockfd, FIONBIO, &on);
 }
 
-void SocketUtil::SetReuseAddr(int sockfd)
+void SocketUtil::SetReuseAddr(SOCKET sockfd)
 {
     int on = 1;
     setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, (char const*)&on, sizeof(on));
 }
 
-void SocketUtil::SetReusePort(int sockfd)
+void SocketUtil::SetReusePort(SOCKET sockfd)
 {
 }
 
-void SocketUtil::SetKeepAlive(int sockfd)
+void SocketUtil::SetKeepAlive(SOCKET sockfd)
 {
     int on = 1;
     setsockopt(sockfd, SOL_SOCKET, SO_KEEPALIVE, (char*)&on, sizeof(on));
 }
 
-void SocketUtil::SetSendBufSize(int sockfd, int size)
+void SocketUtil::SetSendBufSize(SOCKET sockfd, int size)
 {
     setsockopt(sockfd, SOL_SOCKET, SO_SNDBUF, (char*)&size, sizeof(size));
 }
 
-void SocketUtil::SetRecvBufSize(int sockfd, int size)
+void SocketUtil::SetRecvBufSize(SOCKET sockfd, int size)
 {
     setsockopt(sockfd, SOL_SOCKET, SO_RCVBUF, (char*)&size, sizeof(size));
 }
@@ -46,15 +46,15 @@ TcpSocket::~TcpSocket()
 {
 }
 
-int TcpSocket::Create()
+SOCKET TcpSocket::Create()
 {
-    sockfd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    return sockfd_;
+    this->sockfd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    return this->sockfd_;
 }
 
 bool TcpSocket::Bind(std::string ip, short port)
 {
-    if (sockfd_ == -1)
+    if (this->sockfd_ == INVALID_SOCKET)
     {
         return false;
     }
@@ -66,7 +66,7 @@ bool TcpSocket::Bind(std::string ip, short port)
     }
     addr.sin_port = htons(port);
 
-    if (::bind(sockfd_, (struct sockaddr*)&addr, sizeof(addr)) == -1)
+    if (::bind(this->sockfd_, (struct sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR)
     {
         return false;
     }
@@ -76,11 +76,11 @@ bool TcpSocket::Bind(std::string ip, short port)
 
 bool TcpSocket::Listen(int backlog)
 {
-    if (sockfd_ == -1)
+    if (this->sockfd_ == INVALID_SOCKET)
     {
         return false;
     }
-    if (::listen(sockfd_, backlog) == -1)
+    if (::listen(this->sockfd_, backlog) == SOCKET_ERROR)
     {
         return false;
     }
@@ -89,7 +89,10 @@ bool TcpSocket::Listen(int backlog)
 
 bool TcpSocket::Connect(std::string ip, uint16_t port, int timeout)
 {
-    bool is_connect = true;
+    if (this->sockfd_ == INVALID_SOCKET)
+    {
+        return false;
+    }
 
     struct sockaddr_in addr = {0};
     int const len{static_cast<int>(sizeof(addr))};
@@ -101,7 +104,7 @@ bool TcpSocket::Connect(std::string ip, uint16_t port, int timeout)
     }
 
     //开始连接
-    if (::connect(sockfd_, (struct sockaddr*)&addr, len) == -1)
+    if (::connect(this->sockfd_, (struct sockaddr*)&addr, len) == SOCKET_ERROR)
     {
         return false;
     }
@@ -109,27 +112,26 @@ bool TcpSocket::Connect(std::string ip, uint16_t port, int timeout)
     return true;
 }
 
-int TcpSocket::Accept()
+SOCKET TcpSocket::Accept()
 {
     struct sockaddr_in addr = {0};
     int addrlen{static_cast<int>(sizeof(addr))};
-    return ::accept(sockfd_, (struct sockaddr*)&addr, &addrlen);
+    return ::accept(this->sockfd_, (struct sockaddr*)&addr, &addrlen);
 }
 
 void TcpSocket::Close()
 {
-    if (sockfd_ != -1)
+    if (this->sockfd_ != INVALID_SOCKET)
     {
-        ::closesocket(sockfd_);
-        sockfd_ = -1;
+        ::closesocket(this->sockfd_);
+        this->sockfd_ = INVALID_SOCKET;
     }
 }
 
 void TcpSocket::ShutdownWrite()
 {
-    if (sockfd_ != -1)
+    if (this->sockfd_ != INVALID_SOCKET)
     {
-        shutdown(sockfd_, 1);
-        sockfd_ = -1;
+        ::shutdown(this->sockfd_, SD_SEND);
     }
 }

@@ -5,14 +5,14 @@
 
 RtmpConnection::RtmpConnection(std::shared_ptr<RtmpPublisher> publisher,
                                TaskScheduler* scheduler,
-                               int sockfd)
+                               SOCKET sockfd)
     : RtmpConnection(scheduler, sockfd, publisher.get())
 {
     handshake_.reset(new RtmpHandshake(RtmpHandshake::HANDSHAKE_S0S1S2));  //推流器应该去处理S0S1S2
     rtmp_publisher_ = publisher;
 }
 
-RtmpConnection::RtmpConnection(TaskScheduler* scheduler, int sockfd, Rtmp* rtmp)
+RtmpConnection::RtmpConnection(TaskScheduler* scheduler, SOCKET sockfd, Rtmp* rtmp)
     : TcpConnection(scheduler, sockfd), rtmp_chunk_(new RtmpChunk()), state_(HANDSHAKE)
 {
     amf_decoder_.reset(new AmfDecoder());

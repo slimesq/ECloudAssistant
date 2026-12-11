@@ -5,7 +5,7 @@
 
 class EventLoop;
 
-typedef std::function<void(int)> NewConnectCallback;
+typedef std::function<void(SOCKET)> NewConnectCallback;
 
 class Acceptor
 {

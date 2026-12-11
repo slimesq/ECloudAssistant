@@ -9,13 +9,13 @@
 class SocketUtil
 {
 public:
-    static void SetNonBlock(int sockfd);
-    static void SetBlock(int sockfd);
-    static void SetReuseAddr(int sockfd);
-    static void SetReusePort(int sockfd);
-    static void SetKeepAlive(int sockfd);
-    static void SetSendBufSize(int sockfd, int size);
-    static void SetRecvBufSize(int sockfd, int size);
+    static void SetNonBlock(SOCKET sockfd);
+    static void SetBlock(SOCKET sockfd);
+    static void SetReuseAddr(SOCKET sockfd);
+    static void SetReusePort(SOCKET sockfd);
+    static void SetKeepAlive(SOCKET sockfd);
+    static void SetSendBufSize(SOCKET sockfd, int size);
+    static void SetRecvBufSize(SOCKET sockfd, int size);
 };
 
 class TcpSocket
@@ -23,19 +23,19 @@ class TcpSocket
 public:
     TcpSocket();
     virtual ~TcpSocket();
-    int Create();
+    SOCKET Create();
     bool Bind(std::string ip, short port);
     bool Listen(int backlog);
     bool Connect(std::string ip, uint16_t port, int timeout = 0);
-    int Accept();
+    SOCKET Accept();
     void Close();
     void ShutdownWrite();
-    int GetSocket() const
+    SOCKET GetSocket() const
     {
-        return sockfd_;
+        return this->sockfd_;
     }
 
 private:
-    int sockfd_ = -1;
+    SOCKET sockfd_{INVALID_SOCKET};
 };
 #endif

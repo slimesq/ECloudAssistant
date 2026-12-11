@@ -3,6 +3,7 @@
 #include <vector>
 #include <cstdint>
 #include <string>
+#include <winsock2.h>
 
 uint32_t ReadUint32BE(char* data);
 uint32_t ReadUint32LE(char* data);
@@ -53,7 +54,7 @@ public:
         }
     }
 
-    int Read(int fd);
+    int Read(SOCKET fd);
     uint32_t ReadAll(std::string& data);
     uint32_t Size() const
     {

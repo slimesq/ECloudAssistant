@@ -14,7 +14,7 @@ public:
     using DisConnectCallback = std::function<void(std::shared_ptr<TcpConnection>)>;
     using CloseCallback = std::function<void(std::shared_ptr<TcpConnection>)>;
     using ReadCallback = std::function<bool(std::shared_ptr<TcpConnection>, BufferReader& buffer)>;
-    TcpConnection(TaskScheduler* task_scheduler, int sockfd);
+    TcpConnection(TaskScheduler* task_scheduler, SOCKET sockfd);
     virtual ~TcpConnection();
 
     inline TaskScheduler* GetTaskScheduler() const
@@ -33,9 +33,9 @@ public:
     {
         return is_closed_;
     }
-    inline int GetSocket() const
+    inline SOCKET GetSocket() const
     {
-        return channel_->GetSocket();
+        return this->channel_->GetSocket();
     }
 
     bool Send(std::shared_ptr<char> data, uint32_t size);

@@ -10,7 +10,7 @@ BufferReader::~BufferReader()
 {
 }
 
-int BufferReader::Read(int fd)
+int BufferReader::Read(SOCKET fd)
 {
     //简单扩容
     uint32_t size = WritableBytes();

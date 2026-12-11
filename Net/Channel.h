@@ -2,6 +2,7 @@
 #define _CHANNEL_H_
 #include <functional>
 #include <memory>
+#include <winsock2.h>
 
 enum EventType
 {
@@ -17,7 +18,7 @@ class Channel
 {
 public:
     typedef std::function<void()> EventCallback;
-    Channel(int sockfd) : sockfd_(sockfd)
+    Channel(SOCKET sockfd) : sockfd_{sockfd}
     {
     }
 
@@ -43,9 +44,9 @@ public:
         error_callback_ = cb;
     }
 
-    inline int GetSocket() const
+    inline SOCKET GetSocket() const
     {
-        return sockfd_;
+        return this->sockfd_;
     }
 
     inline int GetEvents() const
@@ -119,7 +120,7 @@ private:
     EventCallback write_callback_ = [] {};
     EventCallback close_callback_ = [] {};
     EventCallback error_callback_ = [] {};
-    int sockfd_ = 0;
+    SOCKET sockfd_;
     int events_ = 0;
 };
 

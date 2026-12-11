@@ -5,14 +5,13 @@
 TcpServer::TcpServer(EventLoop* eventloop)
     : loop_(eventloop), port_(0), acceptor_(new Acceptor(eventloop))
 {
-    acceptor_->SetNewConnectCallback([this](int fd) {
+    this->acceptor_->SetNewConnectCallback([this](SOCKET fd) {
         TcpConnection::Ptr conn = this->OnConnect(fd);
         if (conn)
         {
             this->AddConnection(fd, conn);
             conn->SetDisConnectCallback([this](TcpConnection::Ptr conn) {
-                int fd = conn->GetSocket();
-                this->RemoveConnection(fd);
+                this->RemoveConnection(conn->GetSocket());
             });
         }
     });
@@ -53,17 +52,17 @@ void TcpServer::Stop()
     }
 }
 
-TcpConnection::Ptr TcpServer::OnConnect(int fd)
+TcpConnection::Ptr TcpServer::OnConnect(SOCKET fd)
 {
     return std::make_shared<TcpConnection>(loop_->GetTaskScheduler().get(), fd);
 }
 
-void TcpServer::AddConnection(int fd, TcpConnection::Ptr conn)
+void TcpServer::AddConnection(SOCKET fd, TcpConnection::Ptr conn)
 {
     connects_.emplace(fd, conn);
 }
 
-void TcpServer::RemoveConnection(int fd)
+void TcpServer::RemoveConnection(SOCKET fd)
 {
     connects_.erase(fd);
 }

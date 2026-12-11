@@ -25,9 +25,9 @@ public:
     }
 
 protected:
-    virtual TcpConnection::Ptr OnConnect(int fd);
-    virtual void AddConnection(int fd, TcpConnection::Ptr conn);
-    virtual void RemoveConnection(int fd);
+    virtual TcpConnection::Ptr OnConnect(SOCKET fd);
+    virtual void AddConnection(SOCKET fd, TcpConnection::Ptr conn);
+    virtual void RemoveConnection(SOCKET fd);
 
 private:
     EventLoop* loop_;
@@ -35,6 +35,6 @@ private:
     std::string ip_;
     std::unique_ptr<Acceptor> acceptor_;
     bool is_started_ = false;
-    std::unordered_map<int, TcpConnection::Ptr> connects_;
+    std::unordered_map<SOCKET, TcpConnection::Ptr> connects_;
 };
 #endif

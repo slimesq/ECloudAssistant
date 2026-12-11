@@ -68,7 +68,7 @@ WSAStartup → socket → connect → send/recv
 
 客户端在 [main.cpp](../main.cpp) 中通过 `WinsockSession` 请求 Winsock 2.2。若 `WSAStartup` 返回非零，界面显示该错误码，程序在创建主窗口和网络线程之前退出。初始化成功后，`WinsockSession` 保持到主窗口和 `QApplication` 销毁之后，统一调用一次 `WSACleanup`。这时连接已关闭，信令与 RTMP 推流的调度线程也已结束。具体等待顺序见[阶段九](./阶段09_线程停止与资源释放学习讲义.md#71-remotemanager-的实际析构顺序)。
 
-当前 `TcpSocket / Channel / BufferReader / BufferWriter` 等接口仍用 `int` 传递句柄。Win64 的 `SOCKET` 不能无条件装进 `int`，有效值也可能为 0；这是需要识别的移植缺口，见 [Socket Data Type](https://learn.microsoft.com/en-us/windows/win32/winsock/socket-data-type-2)。
+客户端从 `TcpSocket` 创建句柄，到调度器登记 `Channel`、缓冲区收发和 `TcpConnection` 析构关闭，均用 `SOCKET` 传递句柄。Win64 下它占 64 位，`0` 也可能是有效句柄，因此统一与 `INVALID_SOCKET` 比较。`send()` 和 `recv()` 的返回值仍用 `int`，表示字节数或 `SOCKET_ERROR`。见 [Socket Data Type](https://learn.microsoft.com/en-us/windows/win32/winsock/socket-data-type-2)。
 
 ### 2.2 当前连接先阻塞，再尝试设置非阻塞
 
@@ -77,8 +77,8 @@ WSAStartup → socket → connect → send/recv
 ```text
 GUI 入口
   → TcpSocket::Create
-  → TcpSocket::Connect
-  → 创建 SigConnection
+  → TcpSocket::Connect（句柄为 INVALID_SOCKET 时立即返回失败）
+  → 连接成功后创建 SigConnection
       → TcpConnection 构造
           → 尝试设置非阻塞、发送缓冲和 keepalive
           → 注册 Channel
@@ -181,7 +181,7 @@ int main()
 cl /nologo /EHsc /std:c++17 /utf-8 winsock_demo.cpp ws2_32.lib
 ```
 
-两个结构只演示单次局部所有权，在本例中没有复制或共享。它们是教学代码，不是当前 `TcpSocket` 的实现。要回到项目时，比较它们与现有“`int` 句柄、析构未关闭、初始化失败未阻止继续执行”的差异。
+示例由局部 `SocketOwner` 析构时调用 `closesocket()`。项目中的句柄由 `TcpSocket` 创建，连接成功后交给 `TcpConnection`，由后者在析构时关闭。两条路径都用 `INVALID_SOCKET` 判断句柄是否有效。
 
 本例的阻塞 `recv` 可能等待；项目后来调用 `FIONBIO` 开启非阻塞后，则会在暂时没有数据时返回 `SOCKET_ERROR/WSAEWOULDBLOCK`，由后续就绪事件再尝试。不能给它写一个不退让的 while 重试，也不能把它当作对端关闭。
 
@@ -269,10 +269,10 @@ Winsock 的 `fd_set` 是句柄集合，默认 `FD_SETSIZE` 为 64，限制的是
 
 ```cpp
 timeval tv{0, pollIntervalMs * 1000};
-int ret = select(maxfd_ + 1, &fd_read, &fd_write, &fd_exp, &tv);
+const int ret{select(0, &fd_read, &fd_write, &fd_exp, &tv)};
 ```
 
-Winsock 忽略 `nfds` 参数。这里的 `pollIntervalMs` 为 5，有事件时 `select` 提前返回，超时后外层循环重新检查通道和定时器。[select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)
+Winsock 忽略 `nfds` 参数，因此这里传 0。`pollIntervalMs` 为 5，有事件时 `select` 提前返回，超时后外层循环重新检查通道和定时器。[select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)
 
 | 返回情况 | 本项目接下来做什么 |
 | --- | --- |
@@ -456,7 +456,7 @@ Peek()     = 可读区起点
   → 如果设置过 disconnectCb_，再调用它
 ```
 
-当前 `Close()` 没有调用 `closesocket()`，也没有等待写队列排空。连接对象的析构函数才尝试关闭系统句柄，使用的条件是 `fd > 0`；这又不同于 Winsock 的有效句柄判断。
+`Close()` 返回时，写队列可能仍有待发送数据。连接对象的析构函数检查句柄，值不等于 `INVALID_SOCKET` 时调用 `closesocket()`。
 
 上述入口持有连接 `mutex` 时调用 `Close()`，两个关闭回调也在该锁内同步执行。它们的执行线程由触发关闭的入口决定；这与第 5.1 节中先解锁再执行的读回调不同。
 
@@ -487,7 +487,7 @@ Channel 中的回调 ──捕获裸 this──> TcpConnection
 
 `TcpSocket` 的析构函数当前为空。`RemoteManager::Init()` 和 `AVPlayer::Connect()` 在 `Connect()` 失败时显式调用局部 `TcpSocket` 的 `Close()`，成功时则将句柄交给连接对象使用。局部封装对象销毁时不会自动关闭该句柄。
 
-`shutdown(SD_SEND)` 只关闭发送方向，后续仍需 `closesocket` 释放句柄。当前 `TcpSocket::ShutdownWrite()` 调用 shutdown 后就把成员设为 -1，不能把这种赋值当作资源已释放。该方法未见业务调用，本阶段只用于辨认关闭概念。见 [shutdown](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-shutdown)、[closesocket](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-closesocket)。
+`TcpSocket::ShutdownWrite()` 用 `shutdown(SD_SEND)` 停止发送并保留句柄，供后续 `Close()` 调用 `closesocket()` 释放。该方法用来说明 TCP 半关闭。见 [shutdown](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-shutdown)、[closesocket](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-closesocket)。
 
 ### 8.4 停止事件循环不是自动关闭所有连接
 

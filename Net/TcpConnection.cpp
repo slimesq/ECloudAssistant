@@ -1,7 +1,7 @@
 ﻿#include "TcpConnection.h"
 #include "Channel.h"
 
-TcpConnection::TcpConnection(TaskScheduler* task_scheduler, int sockfd)
+TcpConnection::TcpConnection(TaskScheduler* task_scheduler, SOCKET sockfd)
     : task_scheduler_(task_scheduler),
       read_buffer_(new BufferReader()),
       write_buffer_(new BufferWriter(500)),
@@ -23,8 +23,8 @@ TcpConnection::TcpConnection(TaskScheduler* task_scheduler, int sockfd)
 
 TcpConnection::~TcpConnection()
 {
-    int fd = channel_->GetSocket();
-    if (fd > 0)
+    const SOCKET fd{this->channel_->GetSocket()};
+    if (fd != INVALID_SOCKET)
     {
         ::closesocket(fd);
     }
