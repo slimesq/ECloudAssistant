@@ -1,278 +1,174 @@
 # ECloudAssistant 阶段四：Winsock 与客户端事件循环学习讲义
 
-> 对应[项目学习规划的阶段四](项目学习规划.md#stage-4)。源码与实践参考用时：8～12 小时；本讲基础在阶段内学习，计入规划的基础预算，环境准备与排障另计。
->
-> 本阶段沿调度、收包、立即发送、可写续发和关闭路径阅读客户端自建网络组件。已有 Linux socket/epoll、TCP 字节流与缓冲知识直接复用，先补 Winsock 差异，再核对项目怎样实现这些职责。
+> 对应[项目学习规划的阶段四](项目学习规划.md#stage-4)。阅读源码和动手练习约需 8～12 小时。
 
-## 1. 学完后应能回答什么
+## 1. 从一次信令登记认识客户端事件循环
 
-1. Winsock 初始化、socket 类型、错误获取、非阻塞和关闭，与熟悉的 Linux API 有哪些差别？
-2. `EventLoop(2)` 创建几条线程，连接怎样选择调度器？
-3. `select` 前为什么保留 fd 集合备份，返回的事件怎样进入连接回调？
-4. 数据从 `recv` 到业务回调、从 `Send` 到系统 `send` 分别经过什么缓冲？
-5. 立即发送与可写事件续发在哪个线程，哪些位置加锁，哪些条件还没有得到保证？
-6. 关闭标志、移除 Channel、`closesocket` 和停止线程分别发生在哪里？
+宿主机 A（`346`）登录后，要向信令服务登记本机识别码，才能接收远控请求。本讲跟踪 A 如何发送 `JOIN(346)` 并处理应答。A 主动控制虚拟机 B（`345`）时还会建立一条连接，详见[阶段五](阶段05_信令状态与远程输入学习讲义.md#signal-roles)。
 
-本讲的 `Close()` 主要指 `Net/TcpConnection::Close()`。界面、采集、编码和播放器对象的完整退出顺序，在阶段九统一检查。
+客户端有四条常用的网络路径，只有信令收发和 RTMP 发布共用本讲介绍的收发组件。
 
-### 1.1 先认清本讲处理哪部分网络
-
-| 路径 | 主要接口 | 与本讲的关系 |
+| 网络操作 | 主要接口 | 处理方式 |
 | --- | --- | --- |
-| 负载查询、登录 | `LoginWgt` 中的 `QTcpSocket` | 沿用[阶段三讲义](阶段03_Qt登录链与二进制协议学习讲义.md)，不由这里的 select 调度器接管 |
-| 信令收发 | `SigConnection → TcpConnection` | 本讲主要业务入口 |
-| RTMP 发布 | `RtmpConnection → TcpConnection` | 共用本讲收发组件，协议和媒体封装留阶段七 |
-| FFmpeg 拉流与播放 | `AVDEMuxer` 等 | 内部读取与播放线程留阶段八，不概括为都使用本套调度器 |
+| 负载查询、登录与注册 | `LoginWgt` 中的 `QTcpSocket` | 由 Qt 处理网络事件，详见[阶段三讲义](阶段03_Qt登录链与二进制协议学习讲义.md) |
+| 信令收发 | [SigConnection](../Net/SigConnection.cpp) → `TcpConnection` | 用 `select` 等待套接字就绪，再调用读写回调 |
+| RTMP 发布 | `RtmpConnection → TcpConnection` | 用同一套收发组件传输媒体数据，封装见[阶段七](阶段07_RTMP发布状态与媒体发送学习讲义.md#publish-ready) |
+| FFmpeg 拉流与播放 | `AVDEMuxer` 等 | FFmpeg 自行处理媒体输入，读包和播放线程见[阶段八](阶段08_拉流解码与画面声音输出学习讲义.md) |
 
-当前主构建使用 `SelectTaskScheduler`；`Net/main.cpp`、`Acceptor`、`TcpServer`、`EpollTaskScheduler` 被主目标排除。阅读范围沿用阶段零，不要求另跑这些演示入口。
+本讲以[客户端 957d4ce](https://github.com/slimesq/ECloudAssistant/tree/957d4ce0bf836734b5dfa66639152c9cc79a976d)为准。客户端使用 `SelectTaskScheduler`。[CMakeLists.txt](../CMakeLists.txt) 在构建时排除了 `EpollTaskScheduler` 的源码。
 
-### 1.2 阅读顺序
-
-| 先后 | 文件 | 要回答的问题 |
+| 阅读顺序 | 对照源码 | 观察什么 |
 | --- | --- | --- |
-| 1 | [TcpSocket.h](../Net/TcpSocket.h)、[TcpSocket.cpp](../Net/TcpSocket.cpp) | 句柄、连接、非阻塞和资源释放 |
-| 2 | [EventLoop.cpp](../Net/EventLoop.cpp)、[TaskScheduler.cpp](../Net/TaskScheduler.cpp) | 调度对象与线程怎样创建、循环和停止 |
-| 3 | [SelectTaskScheduler.cpp](../Net/SelectTaskScheduler.cpp)、[Channel.h](../Net/Channel.h) | 关注事件如何变成回调 |
-| 4 | [TcpConnection.cpp](../Net/TcpConnection.cpp)、[BufferReader.cpp](../Net/BufferReader.cpp)、[BufferWriter.cpp](../Net/BufferWriter.cpp) | 一次读写、缓冲消费和发送续传 |
-| 5 | 调度器头文件、`Close()`、`Quit()`、[Timer.cpp](../Net/Timer.cpp) | 注销能否抵达实现，线程何时结束，定时器怎样接入 |
+| 创建连接 | [main.cpp](../main.cpp) · [TcpSocket.h](../Net/TcpSocket.h) · [TcpSocket.cpp](../Net/TcpSocket.cpp) | Winsock 的初始化与清理、套接字类型、阻塞连接 |
+| 登记通道 | [EventLoop.cpp](../Net/EventLoop.cpp) · [TaskScheduler.cpp](../Net/TaskScheduler.cpp) · [Timer.cpp](../Net/Timer.cpp) | 调度器如何分配，每轮如何检查定时器和网络事件 |
+| 发送请求 | [TcpConnection.cpp](../Net/TcpConnection.cpp) · [BufferWriter.cpp](../Net/BufferWriter.cpp) | 谁先尝试发送，没写完的字节留在哪里 |
+| 接收应答 | [SelectTaskScheduler.cpp](../Net/SelectTaskScheduler.cpp) · [Channel.h](../Net/Channel.h) · [BufferReader.cpp](../Net/BufferReader.cpp) | 就绪事件如何触发读取，半包怎样留到下次 |
 
-ENET [阶段三的就绪通知](../../ENET/docs/阶段03_epoll与事件循环学习讲义.md)与[阶段四的收发缓冲](../../ENET/docs/阶段04_TCP连接收发缓冲区与背压学习讲义.md)直接复用。阅读时同时核对组件承担什么职责，以及现有代码实际完成了哪些动作。
+如果已学习 ENET [阶段三的就绪通知](https://github.com/slimesq/ENET/blob/main/docs/阶段03_epoll与事件循环学习讲义.md)和[阶段四的收发缓冲](https://github.com/slimesq/ENET/blob/main/docs/阶段04_TCP连接收发缓冲区与背压学习讲义.md)，可以直接对照客户端的 `select`、读写缓冲和关闭流程。
 
 <a id="foundation"></a>
 
-## 2. 先补 Winsock 差异
+## 2. Winsock 与 Linux socket 的主要差异
 
-### 2.1 初始化、类型、错误与关闭
+### 2.1 谁初始化 Winsock，谁关闭每条连接
 
-先认出下面的使用顺序，再读第 2.3 节的本地完整例子；无需先跳转到外部示例。微软 [Complete Winsock Client Code](https://learn.microsoft.com/en-us/windows/win32/winsock/complete-client-code) 作为选读出处保留：
+[main.cpp](https://github.com/slimesq/ECloudAssistant/blob/957d4ce0bf836734b5dfa66639152c9cc79a976d/main.cpp#L10-L65) 先构造 `WinsockSession`，再构造 `QApplication`，最后检查 `WSAStartup()` 的返回值。即使 Winsock 初始化失败，程序也能用 Qt 弹窗显示错误码。
 
 ```text
-WSAStartup → socket → connect → send/recv
-  → shutdown（按需关闭方向）→ closesocket → WSACleanup
+进入 main → WinsockSession 调用 WSAStartup(2.2) → 构造 QApplication
+  ├─ Winsock 失败 → 提示错误码 → 返回 1，跳过 WSACleanup
+  └─ Winsock 成功 → 加载配置
+       ├─ 配置无效 → 提示配置错误 → 返回 1
+       └─ 配置有效 → 创建主窗口 → app.exec() → 销毁主窗口
+       两条退出路径都会先销毁 QApplication，随后调用 WSACleanup
 ```
 
-重点对照已有 Linux 经验：
+`WSAStartup()` 直接返回错误码。初始化成功后，`WinsockSession` 在析构时调用一次 `WSACleanup()`，即使配置加载失败也会执行。每条连接的套接字则由连接对象单独关闭。参见 [WSAStartup](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsastartup) 和 [Winsock 错误处理](https://learn.microsoft.com/en-us/windows/win32/winsock/handling-winsock-errors)。
 
-| 内容 | Winsock 中怎样理解 |
-| --- | --- |
-| 使用网络 API 前 | 成功调用 `WSAStartup`，如请求 Winsock 2.2 |
-| socket 句柄 | 用 `SOCKET`；不能假定是小的正整数或普通文件描述符 |
-| `socket / accept` 失败 | 与 `INVALID_SOCKET` 比较 |
-| `connect / send / recv` 等操作失败 | 返回 `SOCKET_ERROR` 后，立即在当前线程取 `WSAGetLastError()` |
-| 暂时不能非阻塞读写 | 看 `WSAEWOULDBLOCK`，不照搬 `errno == EAGAIN` |
-| 释放单个 socket | `closesocket()` |
-| 停止一个方向的收发 | `shutdown()`，它本身不释放句柄 |
-| 结束 Winsock 使用期 | 成功的 `WSAStartup` 要有相应的 `WSACleanup` |
+| 操作 | Windows 客户端 | Linux ENET |
+| --- | --- | --- |
+| 创建套接字 | `socket()` 返回 `SOCKET`，失败时返回 `INVALID_SOCKET`。`TcpSocket`、`Channel` 和收发缓冲接口都沿用 `SOCKET` | `socket()` 返回 `int`，失败时返回 -1。两端都不能用 0 判断创建失败 |
+| 检查收发结果 | `send()` 和 `recv()` 返回 `int`。遇到 `SOCKET_ERROR`，立即在当前线程调用 `WSAGetLastError()` | 用 `errno` 获取错误码。非阻塞操作暂时无法完成时，`EAGAIN` 或 `EWOULDBLOCK` 对应 Windows 的 `WSAEWOULDBLOCK` |
+| 释放句柄 | `closesocket()` | ENET 在 [TcpConnection 析构](https://github.com/slimesq/ENET/blob/8d73e1a36839e120d000d29e8eaf1d9e916e1796/EdoyunNet/TcpConnection.cpp#L36-L43)中调用 `close()` |
 
-`WSAStartup` 是一个例外：它自己返回错误码，0 表示成功，不能按普通 socket 操作的错误获取方式处理。初始化作用于进程中的 Winsock 使用期，不要求每条调度线程或每个连接分别初始化；由明确的使用期管理保证成功调用与清理配对。参见 [WSAStartup](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsastartup)、[Winsock 错误处理](https://learn.microsoft.com/en-us/windows/win32/winsock/handling-winsock-errors)。
+Win64 上的 `SOCKET` 占 64 位，而 `recv()` 返回的字节数用 32 位的 `int` 表示。用 `int` 保存套接字句柄可能截断高位。参见 [Socket Data Type](https://learn.microsoft.com/en-us/windows/win32/winsock/socket-data-type-2)。
 
-客户端在 [main.cpp](../main.cpp) 中通过 `WinsockSession` 请求 Winsock 2.2。若 `WSAStartup` 返回非零，界面显示该错误码，程序在创建主窗口和网络线程之前退出。初始化成功后，`WinsockSession` 保持到主窗口和 `QApplication` 销毁之后，统一调用一次 `WSACleanup`。这时连接已关闭，信令与 RTMP 推流的调度线程也已结束。具体等待顺序见[阶段九](./阶段09_线程停止与资源释放学习讲义.md#71-remotemanager-的实际析构顺序)。
+### 2.2 先阻塞建连，再设置非阻塞模式
 
-客户端从 `TcpSocket` 创建句柄，到调度器登记 `Channel`、缓冲区收发和 `TcpConnection` 析构关闭，均用 `SOCKET` 传递句柄。Win64 下它占 64 位，`0` 也可能是有效句柄，因此统一与 `INVALID_SOCKET` 比较。`send()` 和 `recv()` 的返回值仍用 `int`，表示字节数或 `SOCKET_ERROR`。见 [Socket Data Type](https://learn.microsoft.com/en-us/windows/win32/winsock/socket-data-type-2)。
-
-### 2.2 当前连接先阻塞，再尝试设置非阻塞
-
-沿 `RemoteManager::Init()` 看调用顺序：
+从 [RemoteManager::Init()](https://github.com/slimesq/ECloudAssistant/blob/957d4ce0bf836734b5dfa66639152c9cc79a976d/UI/center/RemoteManager.cpp#L21-L45) 进入，按调用顺序追踪本机的信令连接。
 
 ```text
 GUI 入口
   → TcpSocket::Create
-  → TcpSocket::Connect（句柄为 INVALID_SOCKET 时立即返回失败）
-  → 连接成功后创建 SigConnection
+  → TcpSocket::Connect（若句柄为 INVALID_SOCKET，直接返回 false）
+  → 创建 SigConnection
       → TcpConnection 构造
           → 尝试设置非阻塞、发送缓冲和 keepalive
           → 注册 Channel
 ```
 
-`TcpSocket::Connect(ip, port, timeout)` 内直接调用系统 `connect()`，没有使用 `timeout` 参数。在这条路径上，GUI 线程要等阻塞式 `connect()` 返回后才能继续；传入的 `timeout` 没有提供额外的超时控制。
+`TcpSocket::Connect(ip, port, timeout)` 直接调用系统的 `connect()`，没有使用 `timeout` 参数。在这条路径上，GUI 线程会一直等到 `connect()` 返回。即使给 `timeout` 传入较小的值，也无法缩短这段等待。
 
-`SocketUtil::SetNonBlock()` 内部将 `on` 设为 1，再调用 `ioctlsocket(sockfd, FIONBIO, &on)`。控制模式的是 `on` 的值：非零表示启用非阻塞，0 表示恢复阻塞，见 [Winsock FIONBIO](https://learn.microsoft.com/en-us/windows/win32/winsock/winsock-ioctls#fionbio)。
+连接成功后，`SocketUtil::SetNonBlock()` 把 `on` 设为 1，再调用 `ioctlsocket(sockfd, FIONBIO, &on)`。`on` 非零时启用非阻塞模式，为 0 时恢复阻塞模式。参见 [Winsock FIONBIO](https://learn.microsoft.com/en-us/windows/win32/winsock/winsock-ioctls#fionbio)。
 
-当前非阻塞、发送缓冲和 keepalive 设置均未检查返回值。因此应区分“尝试设置”和“已经确认设置成功”。本阶段先认识实际顺序，不要求改造连接状态机或另建示例服务。
+`TcpConnection` 没有检查这三项设置的返回值。调试时可分别查看非阻塞模式、发送缓冲区大小和 keepalive 的设置是否成功。
 
-### 2.3 一个完整的 Winsock 最小客户端
+<a id="join-roundtrip"></a>
 
-下面是独立的 `winsock_demo.cpp`。它使用阻塞 socket，向本机教学 echo 服务发送 4 字节 `ping`，再读取服务返回的数据；**echo 服务若不存在，连接失败就是正常的观察结果**。不需要搭服务才能读懂本例，也不要把这段文本请求发给 ENET 的二进制协议端口。
+### 2.3 跟踪 JOIN 的 14 字节请求和 8 字节应答
 
-```cpp
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h> // 在可能包含 Windows.h 的其他头文件之前
-#include <ws2tcpip.h>
-#include <iostream>
+`RemoteManager::Init()` 创建本机信令连接，设置回调，再调用 `SigConnection::Join()`。先沿下面的路径推演，再去第 6.3 节看请求没有一次写完时如何续发。
 
-struct WsaSession {
-    WSADATA data{};
-    int status{WSAStartup(MAKEWORD(2, 2), &data)};
-    ~WsaSession() { if (status == 0) WSACleanup(); }
-};
-
-struct SocketOwner {
-    SOCKET value{INVALID_SOCKET};
-    ~SocketOwner() { if (value != INVALID_SOCKET) closesocket(value); }
-};
-
-int main()
-{
-    WsaSession session; // 先创建，最后销毁；覆盖全部 socket 使用期
-    if (session.status != 0) {
-        std::cerr << "WSAStartup error: " << session.status << '\n';
-        return 1;
-    }
-    SocketOwner socket;
-    socket.value = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (socket.value == INVALID_SOCKET) {
-        std::cerr << "socket error: " << WSAGetLastError() << '\n';
-        return 1;
-    }
-
-    sockaddr_in peer{};
-    peer.sin_family = AF_INET;
-    peer.sin_port = htons(12345); // 网络地址结构中的端口采用网络字节序
-    if (InetPtonA(AF_INET, "127.0.0.1", &peer.sin_addr) != 1)
-        return 1;
-    if (::connect(socket.value, reinterpret_cast<sockaddr*>(&peer),
-                  static_cast<int>(sizeof(peer))) == SOCKET_ERROR) {
-        std::cerr << "connect error: " << WSAGetLastError() << '\n';
-        return 1;
-    }
-
-    DWORD timeoutMs = 1500; // 只限制后面的阻塞接收，不是 connect 超时
-    if (setsockopt(socket.value, SOL_SOCKET, SO_RCVTIMEO,
-                   reinterpret_cast<char const*>(&timeoutMs), sizeof(timeoutMs))
-        == SOCKET_ERROR) {
-        std::cerr << "timeout option error: " << WSAGetLastError() << '\n';
-        return 1;
-    }
-
-    char const request[] = "ping";
-    int sent = 0;
-    while (sent < 4) {
-        int n = send(socket.value, request + sent, 4 - sent, 0);
-        if (n == SOCKET_ERROR) {
-            std::cerr << "send error: " << WSAGetLastError() << '\n';
-            return 1;
-        }
-        if (n == 0) return 1; // 本次没有取得进展，不无限重试
-        sent += n;
-    }
-    if (shutdown(socket.value, SD_SEND) == SOCKET_ERROR) {
-        std::cerr << "shutdown error: " << WSAGetLastError() << '\n';
-        return 1;
-    }
-
-    char buffer[64];
-    for (;;) {
-        int n = recv(socket.value, buffer, sizeof(buffer), 0);
-        if (n > 0) {
-            std::cout.write(buffer, n); // recv 不会自动补字符串结束符
-        } else if (n == 0) {
-            break; // 对端有序关闭了发送方向
-        } else {
-            std::cerr << "recv error: " << WSAGetLastError() << '\n';
-            return 1; // 包括等待超时，本教学程序选择结束并清理
-        }
-    }
-} // 先 closesocket，再 WSACleanup；提前 return 也遵循该顺序
+```text
+A 的 GUI 线程    Join → Send → BufferWriter::Append → HandleWrite → send
+                                      ↓ 14 字节登记请求
+ENET 信令服务   HandleJoin → 查找 346 → 登记连接 → 返回结果
+                                      ↓ 8 字节应答
+A 的调度线程    select → Channel → HandleRead → recv → OnRead → doJoin
 ```
 
-可在阶段零的 Windows MSVC x64 开发终端中编译：
+用[客户端消息定义](../UI/tool/defin.h)对照 ENET 的 [HandleJoin](https://github.com/slimesq/ENET/blob/8d73e1a36839e120d000d29e8eaf1d9e916e1796/SigServer/SigConnection.cpp#L135-L162)。按当前小端布局，`ResultCode` 占 4 字节。假设 `346` 没有被占用，双方会交换下面两条消息。
 
-```powershell
-cl /nologo /EHsc /std:c++17 /utf-8 winsock_demo.cpp ws2_32.lib
+```text
+            len    cmd    包体
+登记请求    0E 00  05 00  33 34 36 00 00 00 00 00 00 00
+成功应答    08 00  05 00  00 00 00 00
 ```
 
-示例由局部 `SocketOwner` 析构时调用 `closesocket()`。项目中的句柄由 `TcpSocket` 创建，连接成功后交给 `TcpConnection`，由后者在析构时关闭。两条路径都用 `INVALID_SOCKET` 判断句柄是否有效。
+请求的 `id` 字段固定占 10 字节，前三个字节表示 `"346"`，其余补零。应答沿用命令 5，包体改为结果码。`Join()` 返回 0 只说明它调用了 `Send()`。本机连接要等 `doJoin()` 处理成功应答才从 `NONE` 进入 `IDLE`。
 
-本例的阻塞 `recv` 可能等待；项目后来调用 `FIONBIO` 开启非阻塞后，则会在暂时没有数据时返回 `SOCKET_ERROR/WSAEWOULDBLOCK`，由后续就绪事件再尝试。不能给它写一个不退让的 while 重试，也不能把它当作对端关闭。
-
-基础自查与答案：
-
-1. `send` 第一次只返回 2，剩余从哪里发？从 `request + 2` 发余下 2 字节，不能重发开头。
-2. `recv` 返回 3，能当 C 字符串打印吗？不能保证；只保证前 3 字节有效，应按长度处理。
-3. `shutdown(SD_SEND)` 后能否接收？可以，它只关闭本机发送方向，句柄仍要关闭。
-4. `WSAStartup` 失败后要用 `WSAGetLastError()` 取失败码吗？不用，它已直接返回错误码，本例也不对失败初始化调用配对清理。
+如果第一次只收到应答的前 5 字节，能读出总长吗？能判断登记成功吗？第 5.3 节会用这条应答演示分两次接收的过程。
 
 ## 3. 调度对象、连接与线程
 
 ### 3.1 EventLoop 构造时已经启动线程
 
-`EventLoop` 的构造函数立即调用 `Loop()`。它为每个编号创建一个 `SelectTaskScheduler`，再创建一条 `std::thread` 执行该调度器的 `Start()`：
+`EventLoop` 的构造函数立即调用 `Loop()`。每创建一个 `SelectTaskScheduler`，就会启动一条 `std::thread` 来执行该调度器的 `Start()`。
 
 ```text
-EventLoop(2)
-  ├─ scheduler[0] → 工作线程 → TaskScheduler::Start()
-  └─ scheduler[1] → 工作线程 → TaskScheduler::Start()
+每个客户端的 RemoteManager
+  ├─ 基类 RtmpPushManager::m_loop → EventLoop(1) → RTMP 发布调度线程 0
+  └─ 自身 event_loop_             → EventLoop(2) → 信令调度线程 0、1
 ```
 
-`EventLoop` 是持有和组织这些对象的管理类，不是在两条线程外又增加一条调度线程。
-
-客户端主窗口构造时，`RemoteManager` 的基类 `RtmpPushManager` 已创建 `EventLoop(1)`，派生类自身又创建 `EventLoop(2)`。前者供 RTMP 发布使用，后者供信令连接使用；它们是两组不同的调度对象。
+三个调度线程在主窗口构造期间就会启动。登录前还没有信令连接，空调度器如何等待见第 4.2 节。
 
 ### 3.2 GetTaskScheduler 怎样分配连接
 
-`GetTaskScheduler()` 按调度器数量选择线程。
+`GetTaskScheduler()` 根据调度器数量和当前的 `index_` 选择一个调度器。
 
 - 只有一个调度器时，返回编号 0。
-- 有两个时，`index_` 初值是 1，串行调用的选择顺序为 **1 → 0 → 1 → 0**。
-- 返回某个调度器后，连接保存并使用该调度器；不是每收到一个事件再换线程。
+- 有两个调度器时，`index_` 初值为 1。依次调用四次，得到的编号是 **1 → 0 → 1 → 0**。
+- 连接会保存选中的调度器，后续的就绪事件都交给它处理。
 
-[RemoteManager::Init](../UI/center/RemoteManager.cpp) 与 [AVPlayer::Connect](../Puller/UI/AVPlayer.cpp) 都从双调度器对象中取调度器。实际落在哪条线程，取决于调用先后，不能把某个角色永久等同于编号 0 或 1。
+[RemoteManager::Init](../UI/center/RemoteManager.cpp) 和 [AVPlayer::Connect](../Puller/UI/AVPlayer.cpp) 都从 `EventLoop(2)` 取调度器。假设先登录、再首次发起远控，中间没有其他取用操作，那么本机连接分到 1 号，控制连接分到 0 号。调用顺序改变时，分配结果也会改变。
 
-`EventLoop::UpdateChannel() / AddTimer()` 包装接口固定转发编号 0；但 `TcpConnection` 构造时是直接调用它拿到的 `TaskScheduler*` 的 `UpdateChannel()`，没有经过这个固定 0 号的包装。
+`EventLoop::UpdateChannel()` 和 `EventLoop::AddTimer()` 固定转给 0 号调度器。`TcpConnection` 构造时则直接调用所选调度器的 `UpdateChannel()`，所以连接也可以登记在 1 号调度器上。
 
-`GetId()` 是调度器的编号，不是操作系统线程 ID；两组 `EventLoop` 中都可以存在编号 0。检查线程时，结合实例和调试器中的实际线程区分。
+`GetId()` 返回调度器编号。两个 `EventLoop` 各有一个 0 号调度器，调试时还要对照对象地址和操作系统线程 ID。
 
-### 3.3 Start 每一轮实际做什么
+### 3.3 调度线程每轮做什么
 
-`TaskScheduler::Start()` 的主体是：
+`TaskScheduler::Start()` 每轮先检查 `is_shutdown_`。若为 false，就依次调用 `TimerQueue::HandleTimerEvent()` 和 `SelectTaskScheduler::HandleEvent()`，处理到期的定时器和 I/O 事件。
 
-```text
-检查构造时初始化的停止标志
-只要 is_shutdown_ 为 false，就继续循环：
-  → TimerQueue::HandleTimerEvent()
-  → SelectTaskScheduler::HandleEvent()
-```
+定时回调、I/O 回调以及它们直接调用的业务函数，都在同一条调度线程上依次执行。某个回调长时间不返回，同一调度器上其他连接的事件和停止检查也会推迟。主动调用 `Send()` 时，首次写入由调用线程执行，见第 6.1 节。
 
-本循环分发的定时回调、就绪事件，以及由这些事件同步调用的业务回调，都在该调度线程中依次执行。`Send()` 主动触发的立即写仍由调用线程执行，见第 6.1 节。调度回调长时间不返回，会拖住这条线程的其他连接和后续停止检查。
+客户端的 `TimerQueue` 用 `steady_clock` 计时，单位是毫秒。通过 `EventLoop::AddTimer()` 添加的定时任务在 0 号调度器上执行。回调返回 true 时会重新安排下一次执行，返回 false 时移除任务。登录请求中的时间戳则使用 Unix 秒。
 
-客户端 `TimerQueue` 使用 `steady_clock` 的毫秒计时；`EventLoop::AddTimer()` 接入编号 0 的调度器，回调返回 true 表示重新安排，false 表示移除。它不是 Qt 的 `QTimer`，也不同于登录报文里的系统纪元秒。
+目前客户端业务代码没有调用 `AddTimer()`。该方法由调用线程直接操作队列，未将操作转交给调度线程。若从多个线程访问队列，还需检查同步方式。定时器算法可参看 ENET 阶段五。
 
-当前主业务源码未见注册 `AddTimer()` 的调用。本阶段只定位接入点，定时器算法复用 ENET 阶段五，不另安排心跳或定时任务实验。其队列接口也没有自动投递到调度线程或完整的同步保护。
-
-## 4. select 如何变成 Channel 回调
+## 4. select 怎样触发 Channel 回调
 
 ### 4.1 先分清关注集合、备份与就绪集合
 
-`Channel` 保存一个 socket 的句柄、关注事件和回调，本身不创建线程，也不执行系统 `recv / send`。`EnableReading() / EnableWriting()` 只修改它的事件位；随后调用 `UpdateChannel()`，才会通知调度器更新关注集合。
+`Channel` 保存套接字句柄、关注的事件和回调。`EnableReading()` 和 `EnableWriting()` 只修改事件位。调用 `UpdateChannel()` 后，调度器才会更新 `channels_`，移除不再关注任何事件的通道，并标记需要重建的集合。
 
-对于尚未登记且有关注事件的 Channel，`SelectTaskScheduler::UpdateChannel()` 将其加入 `channels_`；对于已登记的 Channel，则更新集合变化标志，若已不关注任何事件就移除。
-
-下一轮 `HandleEvent()` 按变化标志重建集合，或者从备份复制工作集合：
+下一轮 `HandleEvent()` 分别检查读、写、异常三个集合的变化标志，例如 `is_fd_exp_reset_` 控制异常集合。以读集合为例。
 
 ```text
-channels_ + Channel 关注事件
-  → 需要变化时重建，并保存 fd_set 备份
-  → 本轮工作 fd_set
-  → select 修改工作集合，只留下相应就绪 socket
-  → 用 FD_ISSET 查询结果
+需要重建 → FD_ZERO 清空 → 按 channels_ 逐个 FD_SET 加入句柄 → 保存备份
+无需重建 → 从备份复制出本轮的工作集合
 ```
 
-备份保存的是持续关注的对象，本轮返回集合保存的是当前就绪结果。读、写、异常集合各按自己的标志重建，例如异常集合由 `is_fd_exp_reset_` 控制。
+假设套接字 x 和 y 都关注读事件，本轮只有 x 可读，下一轮只有 y 可读。`select()` 会修改工作集合，只留下本轮就绪的句柄。如果下轮直接沿用 `{x}`，就会漏掉 y。
 
-代码中 `FD_ZERO` 用于清空集合，`FD_SET` 用于加入句柄，`FD_ISSET` 用于查询返回集合中是否包含该句柄。
+```text
+读集合备份 {x,y} → 本轮工作集合 {x,y} → 就绪集合 {x} → FD_ISSET 命中 x
+读集合备份 {x,y} → 下轮工作集合 {x,y} → 就绪集合 {y} → FD_ISSET 命中 y
+```
 
-Winsock 的 `fd_set` 是句柄集合，默认 `FD_SETSIZE` 为 64，限制的是单个集合中的 socket 数量，不是 socket 数值必须小于 64。具体编译配置仍需核对，见 [fd_set](https://learn.microsoft.com/en-us/windows/win32/api/winsock/ns-winsock-fd_set)。
+Winsock 的 `fd_set` 存放套接字句柄。`FD_SETSIZE` 默认为 64，限制的是单个集合中的句柄数量。句柄的数值可以大于 64。参见 [fd_set](https://learn.microsoft.com/en-us/windows/win32/api/winsock/ns-winsock-fd_set)。
 
 ### 4.2 select 等待就绪或短暂超时
 
-当前代码传入的是：
+当至少有一个集合非空时，调度器按以下方式调用 `select()`。
 
 ```cpp
 timeval tv{0, pollIntervalMs * 1000};
 const int ret{select(0, &fd_read, &fd_write, &fd_exp, &tv)};
 ```
 
-Winsock 忽略 `nfds` 参数，因此这里传 0。`pollIntervalMs` 为 5，有事件时 `select` 提前返回，超时后外层循环重新检查通道和定时器。[select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)
+Winsock 忽略第一个参数 `nfds`。这里 `pollIntervalMs` 为 5，即超时设为 5 ms。如果有套接字就绪，`select()` 会提前返回。超时后，调度器进入下一轮，再次检查定时器和通道。参见 [select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)。
 
 | 返回情况 | 本项目接下来做什么 |
 | --- | --- |
@@ -280,15 +176,13 @@ Winsock 忽略 `nfds` 参数，因此这里传 0。`pollIntervalMs` 为 5，有�
 | 0 | 本轮没有就绪结果，返回外层循环 |
 | `SOCKET_ERROR` | 短暂休眠后返回 false，外层继续下一轮 |
 
-三个集合都为空时，调度器休眠 5ms 后重新检查。新增通道会在下一轮进入等待集合。
+三个集合都为空时，调度器直接休眠 5 ms。休眠期间新增的通道会在下一轮加入等待集合。
 
-这里能从源码判断轮询方式；实际 CPU 占用仍需运行观察，不能把某个固定占用率当成已验证结果。
+### 4.3 收集就绪事件后，先解锁再调用回调
 
-### 4.3 在映射锁外执行回调
+`HandleEvent()` 持有调度器锁时，先把就绪的 `ChannelPtr` 和事件位放进 `event_list`。释放锁后再逐一调用 `Channel::HandleEvent()`。这样，业务回调就可以再次调用 `UpdateChannel()`。
 
-`HandleEvent()` 在锁内根据就绪集合收集 `ChannelPtr + 事件位`，然后离开调度器锁的保护范围，再调用 `Channel::HandleEvent()`。这样业务回调执行时可以再次更新关注事件。
-
-本项目映射如下：
+调度器按下表把就绪结果转换为项目中的事件位。
 
 | select 结果 | 项目事件 |
 | --- | --- |
@@ -296,13 +190,25 @@ Winsock 忽略 `nfds` 参数，因此这里传 0。`pollIntervalMs` 为 5，有�
 | 写集合命中 | `EVENT_OUT` |
 | 异常集合命中 | `EVENT_HUP` |
 
-最后一行是**当前代码的映射**。Winsock 的 `exceptfds` 涉及带外数据、非阻塞连接失败等异常条件，并非对端关闭的专用通知。普通 TCP 对端关闭还要经可读事件后的 `recv()` 结果判断，不能将 `exceptfds` 直接解释为“对端正常关闭”。
+最后一行是项目自己的映射。Winsock 的 `exceptfds` 可用于报告带外数据、非阻塞连接失败等情况。判断 TCP 对端是否正常关闭发送方向，应在可读事件发生后查看 `recv()` 是否返回 0。
 
-`Channel::HandleEvent()` 按读 → 写 → 关闭 → 错误的顺序执行回调；一个结果可以命中多个分支，关闭分支执行后直接返回。当前调度器没有生成 `EVENT_PRI / EVENT_ERR`。
+`Channel::HandleEvent()` 按读、写、关闭、错误的顺序检查事件位。一次就绪可能触发多个回调，执行关闭回调后会直接返回。当前调度器没有生成 `EVENT_PRI` 或 `EVENT_ERR`。
 
-## 5. 收包：从 recv 到业务消费
+### 4.4 对照 ENET 的 epoll 看同一次登记
 
-### 5.1 一条实际读事件路径
+Linux 信令服务等待 `JOIN` 请求，Windows 客户端等待应答，两边都要处理套接字可读事件。对照 [SelectTaskScheduler](../Net/SelectTaskScheduler.cpp) 与 ENET [EpollTaskScheduler](https://github.com/slimesq/ENET/blob/8d73e1a36839e120d000d29e8eaf1d9e916e1796/EdoyunNet/EpollTaskScheduler.cpp)，注意两边怎样找到对应的 `Channel`。
+
+| 步骤 | Windows 客户端 | Linux ENET |
+| --- | --- | --- |
+| 更新关注项 | 更新以 `SOCKET` 为键的 `channels_`，下轮重建或复制 `fd_set` | 用 `epoll_ctl` 增加、修改或删除登记。每次新登记分配独立编号，写入 `event.data.u64` |
+| 等待事件 | `select` 最多等待 5 ms。三个集合全空时休眠 5 ms | `epoll_wait(epollfd_, events, 512, 0)` 最后一个参数为 0，本轮没有就绪事件就立即返回 |
+| 派发事件 | 遍历 `channels_`，用 `FD_ISSET` 筛出就绪项，再处理 `event_list` | 只遍历返回的事件，用登记编号查找通道。旧登记已移除就跳过，即使 fd 已被复用也不会匹配新登记 |
+
+两边都在释放调度器锁后调用 `Channel::HandleEvent()`。ENET 的 [Channel](https://github.com/slimesq/ENET/blob/8d73e1a36839e120d000d29e8eaf1d9e916e1796/EdoyunNet/Channel.h) 启用读取时加入 `EVENT_IN`，这条路径没有设置 `EPOLLET`。读完一部分后，只要仍可读，下一轮仍能得到通知。
+
+## 5. 从 `recv` 接收字节到业务回调处理消息
+
+### 5.1 套接字可读时会依次调用哪些函数
 
 ```text
 调度工作线程
@@ -316,28 +222,27 @@ Winsock 忽略 `nfds` 参数，因此这里传 0。`pollIntervalMs` 为 5，有�
       → 收到数据时执行 readCb_(shared_from_this(), *read_buffer_)
 ```
 
-`readCb_` 是普通 C++ 回调，在当前调度线程同步执行，不是投递到 Qt GUI 线程。业务回调前已经释放连接锁，因此回调可以再进入 `Send()`；但这不代表业务内部所有共享字段都已受到保护。
+调度线程调用 `readCb_` 前已释放连接锁，因此业务回调可以再次调用 `Send()`。回调仍在这条调度线程上同步执行。
 
-`BufferReader::Read()` 每次最多调用一次 `recv(..., 4096, 0)`，正数时才推进写索引。这里使用 select 的持续就绪检查，不需要把它当成 epoll ET 模式的“必须一次读到暂缓”循环。
+`BufferReader::Read()` 每次最多调用一次 `recv(..., 4096, 0)`，只有返回正数时才推进写索引。若 套接字中还有数据，下一轮 `select()` 仍会报告可读。
 
 ### 5.2 API 语义与当前返回值处理
 
-先按 [Winsock recv](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-recv) 区分情况：
+把 [Winsock recv](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-recv) 的返回值与项目分支逐项对照。
 
-| 结果 | API 的含义 | 当前 HandleRead 行为 |
+| `recv()` 结果 | 含义 | `HandleRead()` 的处理 |
 | --- | --- | --- |
-| `recv > 0` | 收到这些字节，不保证完整消息 | 更新写索引后进入业务回调 |
+| `recv > 0` | 返回实际收到的字节数，可能只收到一条消息的一部分 | 更新写索引后进入业务回调 |
 | `recv == 0` | TCP 对端有序关闭了发送方向 | 调用 `Close()` 并结束本轮 |
 | `SOCKET_ERROR + WSAEWOULDBLOCK` | 非阻塞接收暂时没有数据 | 保留连接，等待下一次读事件 |
 | `SOCKET_ERROR + WSAEINTR` | 本次接收被中断 | 保留连接并返回调度循环 |
-| `BufferReader::Read` 报 `WSAENOBUFS` | 用户态接收缓冲无法继续扩容 | 按接收失败关闭连接 |
-| 其他接收错误 | 依据错误码判断 | 遇到不可恢复的错误时关闭连接 |
+| `SOCKET_ERROR` 且错误码为其他值 | 读取失败，包括 `WSAENOBUFS` | 当前 `HandleRead()` 会调用 `Close()` |
 
-缓冲达到增长限制时，`BufferReader::Read()` 直接报告 `WSAENOBUFS`。返回 0 对应的是 `recv()` 读到 EOF，关闭路径会撤掉读关注。就绪通知只表示可以尝试 I/O，具体动作取决于接收结果。
+**看到 `WSAENOBUFS` 时，先确认有没有进入 `recv()`。** [BufferReader::Read()](https://github.com/slimesq/ECloudAssistant/blob/957d4ce0bf836734b5dfa66639152c9cc79a976d/Net/BufferReader.cpp#L13-L28) 在可写空间不足且现有缓冲已超过 `MAX_BUFFER_SIZE` 时，会自行设置这个错误并提前返回。若已调用 `recv()`，再查它的返回值和 Winsock 错误码。
 
 ### 5.3 BufferReader 保留了什么
 
-`BufferReader.h` 中的关系是：
+[BufferReader.h](../Net/BufferReader.h) 用两个索引划分存储区。
 
 ```text
 可读字节数 = writer_index_ - reader_index_
@@ -347,106 +252,109 @@ Peek()     = 可读区起点
 ```
 
 - `recv` 追加成功后，写索引向后移动。
-- `Peek()` 只借用当前数据，不消费。
-- `Retrieve(n)` 消费前缀；全部消费时，两个索引归零。
+- `Peek()` 返回可读区起点的指针，不改变索引。
+- `Retrieve(n)` 消费前 `n` 个字节。若消费了全部可读数据，两个索引就归零。
 - `RetrieveAll()` 重置索引，不释放 vector，也不擦除其内容。
-- `Size()` 返回存储区的当前大小，不是有效可读字节数。
+- `Size()` 返回存储区的大小。要判断消息是否收齐，应检查可读字节数。
 
-例如当前 `reader=10、writer=14`，保留 4 字节；再读入 6 字节后，`writer=20`，可读量成为 10。新增数据仍从 `writer_index_` 追加；当前实现不会把未读数据搬到开头来回收已读前缀空间。
+假设 `reader_index_ = 10`、`writer_index_ = 14`，缓冲中还剩 4 字节。再读入 6 字节后，写索引增至 20，可读量变为 10 字节。当前实现始终从写索引处追加数据，未读数据不会自动搬到开头，所以已读前缀占用的空间暂时无法复用。
 
-当前存储区初始为 2048，尾部不足 4096 时再增加 4096，所以第一次读前会先扩到 6144。增长限制检查的是扩容前大小，使用 `> MAX_BUFFER_SIZE`，不是严格的接收总量上限或完整背压机制。扩容也可能使旧 `Peek()` 指针失效。
+缓冲初始大小为 2048 字节。尾部可写空间不足 4096 字节时，存储区增加 4096 字节，因此第一次读取前就会扩到 6144 字节。代码在扩容前检查 `bufferReadSize > MAX_BUFFER_SIZE`，扩容后仍可能超过这个值。扩容还可能使此前取得的 `Peek()` 指针失效。
 
-`BufferReader::ReadAll(std::string&)` 只是取出这个用户态缓冲中的可读数据并重置索引，与阶段三从 Qt socket 取数据的 `readAll()` 所在层次不同。
+`BufferReader::ReadAll(std::string&)` 取出用户态缓冲中已有的可读数据并重置索引。阶段三的 `QTcpSocket::readAll()` 则从 Qt 管理的 socket 中读取数据。
 
-持久读缓冲会保留半包。`SigConnection::HandleMessage()` 等到包头和该消息的全部字节到齐才消费，`OnRead()` 会连续处理完整消息，遇到本轮可读字节数没有变化时退出循环。具体的包头、长度与状态处理在阶段五继续检查。
+回到第 2.3 节。第一次收到 `08 00 05 00 00`，前 4 字节已给出总长 8 和命令 5，但结果码只到了 1 字节。`HandleMessage()` 保留这 5 字节，`OnRead()` 发现可读量没变便退出。再收到剩余 3 字节后，`HandleMessage()` 才调用 `doJoin()`，随后用 `Retrieve(8)` 消费这条应答。
 
-## 6. 发包：立即写、可写续发与队列
+## 6. 数据入队后怎样发送，没发完时怎样续发
 
-### 6.1 Send 先入队，再在调用者线程尝试发送
+### 6.1 Send 先入队，再由调用线程尝试写入
 
-两种 `TcpConnection::Send()` 都在调用线程尝试立即写入，入队时的检查不同。
+`TcpConnection::Send()` 有两个重载。它们在调用线程上尝试立即发送，入队前后的检查略有不同。
 
 ```text
 裸指针重载：检查 is_closed_ → 加锁并尝试 Append → 解锁 → HandleWrite()
 共享指针重载：加锁 → 检查 is_closed_ 并确认 Append 成功 → 解锁 → HandleWrite()
 ```
 
-共享指针重载在连接已关闭或入队失败时返回 false。裸指针重载不检查 `Append()` 的结果。
+共享指针重载在连接已关闭或入队失败时返回 false，还会在 `HandleWrite()` 返回后再次检查关闭标志。裸指针重载忽略 `Append()` 的结果，没有返回值。
 
-这里没有任务投递接口。GUI 线程调用，就先在 GUI 线程尝试发送；业务回调在调度线程调用，就先在该调度线程尝试发送。
+例如，A 登录后在 GUI 线程调用 `Join()`，就由 GUI 线程先尝试发送。控制连接在 `doJoin()` 中请求目标画面时，则由处理应答的调度线程先尝试发送。
 
-`HandleWrite()` 在连接锁内调用 `BufferWriter::Send()`，并按队列状态更新可写监听：
+`HandleWrite()` 在连接锁内调用 `BufferWriter::Send()`，随后按队列状态决定是否继续监听可写事件。
 
-- 队列非空且尚未关注写：启用 `EVENT_OUT`，更新调度器。
-- 队列已空且仍关注写：关闭 `EVENT_OUT`，更新调度器。
+- 队列非空且尚未监听可写事件时，启用 `EVENT_OUT`，更新调度器。
+- 队列已空且仍在监听可写事件时，关闭 `EVENT_OUT`，更新调度器。
 
-已连接的 TCP socket 通常有发送空间。如果队列已空仍关注可写，就可能反复执行无数据可发的写回调；因此只在有待发数据时保留写关注。
+已连接的 TCP socket 通常有可用的发送空间。队列已空时如果还关注可写事件，调度器可能反复调用 `HandleWrite()`，却没有数据可发。
 
-之后 select 命中可写事件，会在所属调度线程再次调用同一个 `HandleWrite()`。因此，一条连接的立即写与后续续发可能来自不同线程。
+若还有数据待发，下次可写时，调度线程会调用 `HandleWrite()` 继续发送。
 
-### 6.2 两种 Append 的数据寿命不同
+### 6.2 两个 `Append()` 重载如何保存待发送的数据
 
 | Append 入口 | 当前行为 |
 | --- | --- |
 | `char const* + size` | 分配新内存并复制这些字节，队列保存自己的副本 |
 | `shared_ptr<char> + size` | 共享传入内存，不复制内容 |
 
-队列持有同一个 `shared_ptr` 的副本，调用方释放自己的副本不会使这份数据立即销毁。但其他线程仍可能修改同一块内存，共享持有也不等于零拷贝网络发送。
+第二种重载让队列与调用方共享内存。调用方释放自己的 `shared_ptr` 后，队列仍能访问数据。若其他持有者继续修改共享数据，仍需同步访问。
 
-队列中的 `Packet` 包含 `data / size / writeIndex`。这里的 Packet 是一个待发送数据项，不是 TCP 报文段；分次 `send` 不改变应用消息的逻辑内容。
+[BufferWriter.h](../Net/BufferWriter.h) 把每个**待写项**定义为 `BufferWriter::Packet`。它用 `data` 保存数据，用 `size` 记录总字节数，用 `writeIndex` 标记下次写入的位置。一个待写项可能要调用多次 `send()` 才能发完，与 TCP 报文段没有一一对应关系。
 
 ### 6.3 用 14 字节 JOIN 推演部分发送
 
-以 `SigConnection::Join()` 提交的一条 14 字节消息为例，假定它作为一个 Packet 入队。下面是假定系统调用结果的索引推演，不要求实际制造网络拥塞：
+`SigConnection::Join()` 把 4 字节包头和 10 字节 `id` 作为一个待写项入队。假设连接此前没有积压，接下来发生三次发送尝试。
 
-| 时刻或结果 | writeIndex | 尚未提交的字节 | 后续动作 |
+| 操作或返回值 | `writeIndex` | 剩余字节数 | 后续动作 |
 | --- | ---: | ---: | --- |
-| 刚入队 | 0 | 14 | 首次立即尝试 |
-| 系统 `send` 返回 3 | 3 | 11 | Packet 保留，关注可写 |
-| 下次 `send` 暂时不能完成 | 3 | 11 | 位置不前进，保留待续发 |
-| 后续系统 `send` 返回 11 | 14 | 0 | Packet 出队；队列空则关闭可写关注 |
+| 刚入队 | 0 | 14 | 调用线程立即尝试发送 |
+| `send()` 返回 3 | 3 | 11 | 保留待写项，开始监听可写事件 |
+| `send()` 失败，错误码为 `WSAEWOULDBLOCK` | 3 | 11 | 保持写入位置，等待下次可写 |
+| `send()` 返回 11 | 14 | 0 | 移除待写项，队列为空时取消可写监听 |
 
-每次都从 `data + writeIndex` 发送 `size - writeIndex` 个字节。成功写出部分后，下次不能从头重发，也不能提前丢弃余下字节。系统 send 语义见 [Winsock send](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-send)。
+每次都从 `pkt.data.get() + pkt.writeIndex` 开始，最多发送 `pkt.size - pkt.writeIndex` 字节。上例中，后两次都从偏移 3 处开始。参见 [Winsock send](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-send)。
 
-对应到 `BufferWriter::Send()` 的 `count`：每次尝试前先减 1，只有完整发完当前项才加回 1 并出队。因此部分发送或暂缓都会结束本次循环，交给后续可写事件续发；完整发完一项后，才继续检查下一项。
+`BufferWriter::Send()` 用 `count` 控制是否继续循环。它的初值为 1，每次尝试前减 1。只有发完整个待写项，才会移除该项并把 `count` 加回 1，继续检查队列。若只发了一部分或暂时无法发送，本轮循环就结束。
 
-这里要区分两个返回值：
+调试时要分别看系统调用和包装函数的返回值。
 
-- 系统 `::send()` 的正数表示本次接受了多少字节，不表示远端已完成处理。
-- `BufferWriter::Send()` 不是累计发送量。它在整项发完后可以继续处理下一项；队列全部发空后，下一轮遇到空队列可能直接返回 0。
+- `::send()` 返回正数时，表示本机协议栈本次接收的字节数。远端可能还没有读到这些数据。
+- `BufferWriter::Send()` 不累计发送量。它发完最后一个待写项后，再次检查队列时发现队列为空，就会返回 0。
 
-所以，“包装函数返回 0”不能直接解释为本轮没有发出字节。`HandleWrite()` 还要根据 `IsEmpty()` 决定是否继续关注写事件。
+因此，判断是否还要监听可写事件，应像 `HandleWrite()` 一样检查 `IsEmpty()`。
 
-当前 Writer 将 `WSAEWOULDBLOCK / WSAEINPROGRESS / 错误码 0` 都转成返回 0。前者是常见的非阻塞暂缓；后两者不能不加区分地解释成相同的标准语义。这是现有代码分支，不是完整错误分类。
+`send()` 失败时，当前实现也会把 `WSAEWOULDBLOCK`、`WSAEINPROGRESS` 和错误码 0 都处理为返回 0。调试时应单独查看 `WSAGetLastError()`，区分非阻塞发送暂时无法完成和其他情况。
 
-### 6.4 队列上限还没有形成完整背压
+### 6.4 发送队列满了以后会怎样
 
-`TcpConnection` 实际创建 `BufferWriter(500)`，限制的是 **500 个 Packet**，不是 500 字节，也不是类声明中的默认 10000 项。它没有按待发送总字节数限制内存。
+`BufferWriter` 默认容量为 10000 项，但 `TcpConnection` 创建它时传入的是 500。因此每条连接最多保留 **500 个待写项**。每项大小不同，队列占用的内存也随之变化。
 
-满队列时 `Append()` 返回 false。RTMP 使用共享缓冲的 `Send()` 重载，将入队失败返回给媒体层。发布端在写队列已有 3 条待发消息时，跳过本轮待编码画面或 AAC 包。部分写入的消息和已排队的消息仍按原顺序发送。
+队列满时，`Append()` 返回 false。RTMP 媒体发送使用共享缓冲的 `Send()` 重载，可以把入队失败返回给上层。发布端还会提前检查积压情况，队列里已有至少 3 个待写项时，就跳过本轮待编码画面或已编码的 AAC 包。已排队的数据仍按原顺序发送，包括只发出一部分的消息。
 
-## 7. 把实际执行线程与锁范围对应起来
+## 7. 沿一条连接区分线程和锁
 
-以现有调用方为例：
+假设 GUI 线程发出 `JOIN`，第一次只写出 3 字节，余下 11 字节由一次可写回调发完。
 
-| 行为 | 当前执行线程 |
-| --- | --- |
-| GUI 入口创建 `SigConnection` 并设置回调，再调用 `Join → Send → HandleWrite` | GUI 调用线程 |
-| `select → HandleRead` 或可写事件续发 | 该连接所属调度工作线程 |
-| 信令回调中再次调用 `Send` | 执行该回调的调度工作线程 |
-| 后续编码线程提交 RTMP 数据 | 该编码调用线程；内部媒体流程留阶段六、七 |
+```text
+GUI 线程       Join → Send → 入队 → HandleWrite → 余 11 字节，启用 EVENT_OUT
+调度线程       select 可写 → HandleWrite → 余 0 字节，关闭 EVENT_OUT
+同一调度线程   select 可读 → HandleRead → readCb_ → doJoin
+同一调度线程   若是控制连接且登记成功，doJoin → obtainStream → Send
+```
 
-`TcpConnection` 的连接锁保护入队和部分读写操作，业务读回调在锁外执行。原子标志 `is_closed_` 也有锁外访问。
+`doJoin` 在调度线程里调用 `Send` 时，首次写也在该线程执行。RTMP 编码线程提交媒体时，同样由编码线程先尝试发送。
 
-`SelectTaskScheduler::HandleEvent()` 在锁内读取和复位集合变化标志，`UpdateChannel()` 在同一把锁内更新这些标志。当前仍需分别核对 Channel 状态、定时器数据和业务回调各自的访问线程与同步方式。
+| 锁 | 持锁期间 | 锁外还要注意什么 |
+| --- | --- | --- |
+| 连接的 `mutex_` | 保护写队列、读取数据及关闭操作 | `Send` 入队和 `HandleWrite` 分两次加锁。业务读回调在锁外运行，关闭回调在锁内运行 |
+| 调度器的 `mutex_` | 保护 `channels_`、集合重建标志和本轮事件收集 | 调用 `select` 和分发回调时已经解锁。`event_list` 中仍可能留有已注销的 Channel |
 
-本阶段要能查到实际调用线程与加锁范围。完整的对象生命周期、回调寿命和跨线程停止顺序，留阶段九集中检查。
+<a id="connection-shutdown"></a>
 
-## 8. 关闭：标记、注销、句柄与线程分别看
+## 8. 关闭连接和停止线程的先后顺序
 
 ### 8.1 TcpConnection::Close 实际做了什么
 
-`DisConnect()`、`HandleClose()`、`HandleError()`、读到 TCP EOF，以及部分读写错误分支，都会进入 `Close()`。主体顺序如下。
+`DisConnect()`、`HandleClose()`、`HandleError()`、读到 TCP EOF、读回调返回 false 以及部分读写错误都会触发 `Close()`。首次关闭按下面的顺序执行。
 
 ```text
 尚未标记关闭
@@ -456,77 +364,67 @@ Peek()     = 可读区起点
   → 如果设置过 disconnectCb_，再调用它
 ```
 
-`Close()` 返回时，写队列可能仍有待发送数据。连接对象的析构函数检查句柄，值不等于 `INVALID_SOCKET` 时调用 `closesocket()`。
+`Close()` 不等待写队列排空，也不直接释放系统句柄。连接对象的[析构函数](https://github.com/slimesq/ECloudAssistant/blob/957d4ce0bf836734b5dfa66639152c9cc79a976d/Net/TcpConnection.cpp#L24-L31)在 `fd != INVALID_SOCKET` 时调用 `closesocket(fd)`。
 
-上述入口持有连接 `mutex` 时调用 `Close()`，两个关闭回调也在该锁内同步执行。它们的执行线程由触发关闭的入口决定；这与第 5.1 节中先解锁再执行的读回调不同。
+上述入口调用 `Close()` 时都持有连接锁。两个关闭回调在锁内同步执行，执行线程取决于谁调用了 `Close()`。第 5.1 节的业务读回调则在锁外执行。
 
-`SigConnection` 的关闭回调进入 `OnClose()` 并设置业务退出标志。此时调度器已经移除 Channel，系统 socket 的释放和媒体线程的停止仍有各自的入口。
+`SigConnection::OnClose()` 只把 `quit_` 设为 true。移除通道、释放套接字和停止媒体线程分别由不同的函数完成。
 
 ### 8.2 调度器怎样移除 Channel
 
-必须把以下三个位置一起看：
+跟踪 `RemoveChannel()` 时，先查看调用方使用的指针类型，再比较基类和派生类的声明。
 
 | 位置 | 实际名称与作用 |
 | --- | --- |
 | `TcpConnection::Close()` | 经 `TaskScheduler*` 调用 `RemoveChannel(channel_)` |
 | [TaskScheduler.h](../Net/TaskScheduler.h) | `virtual RemoveChannel(ChannelPtr&)` 是空实现 |
-| [SelectTaskScheduler.h](../Net/SelectTaskScheduler.h)、对应 cpp | 以 `RemoveChannel(ChannelPtr&) override` 覆盖基类函数 |
+| [SelectTaskScheduler.h](../Net/SelectTaskScheduler.h) | 以 `RemoveChannel(ChannelPtr&) override` 覆盖基类函数 |
 
 关闭时会派发到 `SelectTaskScheduler::RemoveChannel()`，从 `channels_` 删除该 socket，并标记读、写、异常集合需要重建。`override` 让编译器检查派生函数确实覆盖了基类声明。
 
 ### 8.3 谁保持对象存活，谁释放 socket
 
+假设调度线程已经收集完就绪事件，另一条线程此时断开连接。
+
 ```text
-业务对象的 shared_ptr ──持有──> TcpConnection / SigConnection
-连接对象 ──持有──> Channel
-调度器 channels_、本轮 event_list ──持有──> Channel
-Channel 中的回调 ──捕获裸 this──> TcpConnection
+1. 调度线程   将 ChannelPtr 放进 event_list，释放调度器锁
+2. GUI 线程   DisConnect → Close → RemoveChannel，从 channels_ 删除条目
+3. 调度线程   继续分发 event_list 中的事件，仍可取到这个 Channel
 ```
 
-本轮 `event_list` 可能已持有 Channel。即使关闭后已从 `channels_` 移除，仍要核对已取出的回调何时结束，因为其捕获的裸 `this` 不会延长连接对象的寿命。
+`event_list` 持有 `Channel` 的共享指针。回调捕获的是连接的裸 `this`，不会延长 `TcpConnection` 的寿命。上面第 3 步仍要访问连接，不能只凭第 2 步已返回就销毁回调目标。
 
 `TcpSocket` 的析构函数当前为空。`RemoteManager::Init()` 和 `AVPlayer::Connect()` 在 `Connect()` 失败时显式调用局部 `TcpSocket` 的 `Close()`，成功时则将句柄交给连接对象使用。局部封装对象销毁时不会自动关闭该句柄。
 
-`TcpSocket::ShutdownWrite()` 用 `shutdown(SD_SEND)` 停止发送并保留句柄，供后续 `Close()` 调用 `closesocket()` 释放。该方法用来说明 TCP 半关闭。见 [shutdown](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-shutdown)、[closesocket](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-closesocket)。
+`TcpSocket::ShutdownWrite()` 调用 `shutdown(..., SD_SEND)`，只关闭发送方向，保留句柄供后续读取和关闭。当前业务路径没有调用这个方法。参见 [shutdown](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-shutdown) 和 [closesocket](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-closesocket)。
 
-### 8.4 停止事件循环不是自动关闭所有连接
+### 8.4 线程退出后，为什么还要保留调度器
 
-`EventLoop::Quit()` 先对调度器调用 `Stop()`，再对工作线程 `join()`，最后清理内部容器。`Stop()` 设置原子停止标志，工作线程回到循环条件时才能结束。
+`TcpConnection` 注销通道时仍需通过借用的 `TaskScheduler*` 调用 `RemoveChannel()`。因此 [EventLoop](https://github.com/slimesq/ECloudAssistant/blob/957d4ce0bf836734b5dfa66639152c9cc79a976d/Net/EventLoop.cpp#L83-L103) 将等待线程和销毁调度器分开。
 
-当前 `select` 的等待超时参数为 5 ms，套接字就绪时可以提前返回。业务或定时回调仍可能迟迟不返回，影响 `join()`。`Start()` 直接检查停止标志，`Stop()` 先于工作线程进入时，工作线程在首次检查就会退出。具体时序见[阶段一](阶段01_已有基础复用与源码阅读方法学习讲义.md)。
+- `stopAndJoin()` 请求各调度器停止，等待线程退出，保留调度器对象。
+- `Quit()` 先调用 `stopAndJoin()`，再释放调度器。
 
-停止循环、销毁调度器、关闭每个连接与销毁业务对象，需要相互匹配的顺序；连接还保存着调度器裸指针，不能假定它会反过来保持整个 EventLoop 存活。完整顺序留阶段九，本阶段先追清这些动作的边界。
+[RemoteManager 析构](https://github.com/slimesq/ECloudAssistant/blob/957d4ce0bf836734b5dfa66639152c9cc79a976d/UI/center/RemoteManager.cpp#L5-L9)时先等待信令线程退出，再断开连接、注销通道。更换本机识别码时，`ResetSession()` 保留调度线程，仍需考虑第 8.3 节的时序。两条路径的完整顺序见[阶段九](阶段09_线程停止与资源释放学习讲义.md#network-shutdown)。
 
-## 9. 用一次路径观察或索引推演核对
+`select()` 的 5 ms 超时只约束一次等待。如果调度线程还在执行回调，`join()` 就要等回调返回。`Stop()` 早于 `Start()` 的情况见[阶段一](阶段01_已有基础复用与源码阅读方法学习讲义.md)。
 
-先读第 2 节的本地完整客户端，认识初始化、错误判断和关闭。有现成 echo 服务时可用本讲例子观察；没有现成服务，完成字段与返回值推演即可。外部官方样例只作选读，不是进入项目源码的前置任务。
+## 9. 推演一次收发和注销
 
-已有可用的自建网络连接和调试器时，选择一条路径：
+不运行程序也可以完成下面的练习。先推算，再对照右列，最后在对应函数里找到依据。
 
-1. 若观察读取，在 `TcpConnection::HandleRead()` 调用 `read_buffer_->Read()` 后设断点；若观察发送，在 `Send()` 的 `Append()` 之后设断点。再用已有调试器运行 Debug 产物，沿既有信令流程观察一次调用。
-2. 查看调用栈、当前线程和 `task_scheduler_->GetId()`。发送从哪里调用，就先在哪个线程尝试；不要只凭函数属于网络类就判断为网络线程。
-3. 若观察读取，核对本次读入后的索引和返回值，再跟到业务回调看它消费多少；若观察发送，先确认入队，再跟入 `BufferWriter::Send()` 查看队首 Packet 的 `writeIndex`，返回 `HandleWrite()` 后核对 `IsWriting()`。读写任选一条观察即可。
+| 给定情况 | 要判断什么 | 核对结果 |
+| --- | --- | --- |
+| GUI 线程提交 14 字节 `JOIN`，首次写出 3 字节，下一次可写回调又写出 4 字节，此后没有新消息入队 | 接下来谁从哪里续发 | 调度线程下次收到可写事件后，从偏移 7 处尝试发送剩余 7 字节。全部发完且队列为空才取消可写监听 |
+| 调度器已经收集了事件，另一线程注销连接 | 能否立即销毁回调目标 | 本轮 `event_list` 仍可能持有 Channel，需确认不会再进入回调，正在执行的回调也已返回 |
+| `stopAndJoin()` 已返回，信令循环还没析构 | 还可以注销通道吗 | 可以，调度器仍在。若先调用 `Quit()` 清空调度器，连接借用的指针可能失效 |
 
-没有连接条件时，先按源码确认调度线程和三条 I/O 路径，再用第 6.3 节的 3 / 暂缓 / 11 字节结果推演索引。能解释部分发送即可，不强行制造队列满、网络错误或完整远控。
+**观察本机登记（选做）**　只需启动 ENET 的负载、登录和信令服务，无需启动 RTMP 服务。
 
-关闭部分直接对照两个头文件和 `Close()`，确认虚函数名称、真正移除实现与 socket 析构位置。识别当前缺口，不把修完所有网络和退出问题作为进入下一阶段的条件。
+1. 确认登录服务已向负载服务上报地址，并准备一个已注册、当前未被占用的本机识别码，例如 `346`。
+2. 启动 Debug 客户端前，给 `TcpConnection::Send(char const*, uint32_t)` 调用 `HandleWrite()` 的位置和 `TcpConnection::HandleRead()` 调用 `readCb_` 的位置各设一个断点。
+3. 用 `346` 登录。发送 `JOIN` 时记录连接的 `this` 和线程 ID，继续运行到应答断点，再比较这两个值。预期连接对象相同，发送由 GUI 线程发起，应答由信令调度线程处理。若消息一次发完，可用上表推演分次发送。
 
-## 10. 自查与下一步
+---
 
-结合源码回答：
-
-1. `WSAStartup` 与其他 Winsock 函数怎样报告错误？`SOCKET` 为什么不能直接当 Linux 的 `int fd` 使用？
-2. 有两个调度器时，选择为什么从 1 开始？EventLoop 包装接口与连接直接使用的调度器有什么区别？
-3. fd 集合为什么要复制？5 ms 超时、空集合和异常集合在当前循环中各意味着什么？
-4. `recv == 0`、`WSAEWOULDBLOCK` 与缓冲达到上限报 `WSAENOBUFS`，当前分别会走到哪里？
-5. 立即发送与可写续发怎样衔接？包装函数返回 0 为什么不能当作本轮发送字节数？
-6. 满 500 项、逻辑 Close、移除 Channel、释放 socket 和停止线程，哪些动作目前没有形成可靠闭环？
-
-完成标准：
-
-- [ ] 能解释 Windows API 差异及项目实际连接、非阻塞设置顺序。
-- [ ] 能跟通收包、立即发送和可写事件续发三条路径，指出实际执行线程。
-- [ ] 能解释缓冲索引和发送队列单位，完成一次部分发送推演。
-- [ ] 能追到逻辑关闭、移除请求、句柄释放与线程退出，并指出当前确定存在的缺口。
-
-随后进入[阶段五：信令状态与远程输入](项目学习规划.md#stage-5)，阅读消息怎样驱动角色、状态和输入执行。网络组件的职责与疑点保留在本阶段，完整对象生命周期在阶段九集中检查。
+[上一讲 · 03 Qt 登录与二进制协议](阶段03_Qt登录链与二进制协议学习讲义.md)  ·  [返回学习规划](项目学习规划.md#time-estimation)  ·  [下一讲 · 05 信令与键鼠输入](阶段05_信令状态与远程输入学习讲义.md)
