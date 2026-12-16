@@ -12,14 +12,11 @@ extern "C"
 
 VideoEncoder::VideoEncoder()
     : pts_(0),
-      force_idr_(false),
       rgba_frame_(nullptr),
       h264_packet_(nullptr),
       converter_(nullptr)
 {
-    //创建AVframe avpacket
     rgba_frame_.reset(av_frame_alloc(), [](AVFrame* ptr) { av_frame_free(&ptr); });
-    h264_packet_.reset(av_packet_alloc(), [](AVPacket* ptr) { av_packet_free(&ptr); });
 }
 
 VideoEncoder::~VideoEncoder()
@@ -39,7 +36,7 @@ bool VideoEncoder::Open(AVConfig& video_config)
 
     //查找编码器H264
     codec_ = const_cast<AVCodec*>(avcodec_find_encoder(AV_CODEC_ID_H264));
-    if (!codec_)
+    if (!codec_ || !rgba_frame_)
     {
         Close();
         return false;
@@ -87,12 +84,13 @@ void VideoEncoder::Close()
 {
     pts_ = 0;
     is_initialized_ = false;
-    if (converter_)
+    this->converter_.reset();
+    this->h264_packet_.reset();
+    if (this->rgba_frame_)
     {
-        converter_->Close();
-        converter_.reset();
-        converter_ = nullptr;
+        av_frame_unref(this->rgba_frame_.get());
     }
+    avcodec_free_context(&this->codecContext_);
 }
 
 AVPacketPtr VideoEncoder::Encode(
@@ -127,7 +125,6 @@ AVPacketPtr VideoEncoder::Encode(
         {
             //初始化失败
             converter_.reset();
-            converter_ = nullptr;
             return nullptr;
         }
 
@@ -136,7 +133,7 @@ AVPacketPtr VideoEncoder::Encode(
         rgba_frame_->height = inputHeight;
         rgba_frame_->format = inputFormat;
         //获取内存
-        if (av_frame_get_buffer(rgba_frame_.get(), 32) != 0)  //四字节rgba
+        if (av_frame_get_buffer(rgba_frame_.get(), 32) != 0)  // 行按 32 字节对齐
         {
             converter_.reset();
             return nullptr;
@@ -165,18 +162,16 @@ AVPacketPtr VideoEncoder::Encode(
     out_frame->pts = pts >= 0 ? pts : this->pts_++;
     out_frame->pict_type = AV_PICTURE_TYPE_NONE;
 
-    //再去编码
-    if (avcodec_send_frame(codecContext_, out_frame.get()) < 0)
+    // 通常复用 Packet，调用方还持有上一包时再分配。
+    if (!this->h264_packet_ || this->h264_packet_.use_count() > 1)
+    {
+        this->h264_packet_.reset(av_packet_alloc(), [](AVPacket* ptr) { av_packet_free(&ptr); });
+    }
+    if (!h264_packet_ || avcodec_send_frame(codecContext_, out_frame.get()) < 0)
     {
         return nullptr;
     }
-    //我们再去接收这个值
-    int ret = avcodec_receive_packet(codecContext_, h264_packet_.get());
-    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
-    {
-        return nullptr;
-    }
-    else if (ret < 0)
+    if (avcodec_receive_packet(codecContext_, h264_packet_.get()) < 0)
     {
         return nullptr;
     }

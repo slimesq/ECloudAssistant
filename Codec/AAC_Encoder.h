@@ -27,9 +27,7 @@ public:
 
 private:
     int channel_ = 0;
-    int bitrate_ = 0;
     int samplerate_ = 0;
-    AVSampleFormat format_ = AV_SAMPLE_FMT_NONE;
     std::unique_ptr<AudioEncoder> AAC_encoder_;
 };
 #endif  // AAC_ENCODER_H

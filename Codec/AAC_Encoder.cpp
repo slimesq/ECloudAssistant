@@ -37,21 +37,16 @@ bool AACEncoder::Open(int samplerate, int channels, int format, int bitrate_kbps
     {
         return false;
     }
+    this->channel_ = channels;
+    this->samplerate_ = samplerate;
     return true;
 }
 
 void AACEncoder::Close()
 {
     channel_ = 0;
-    bitrate_ = 0;
     samplerate_ = 0;
-    format_ = AV_SAMPLE_FMT_NONE;
-    if (AAC_encoder_)
-    {
-        AAC_encoder_->Close();
-        AAC_encoder_.reset();
-        AAC_encoder_ = nullptr;
-    }
+    this->AAC_encoder_->Close();
 }
 
 int AACEncoder::GetFrames()
@@ -65,8 +60,7 @@ int AACEncoder::GetFrames()
 
 int AACEncoder::GetSpecificConfig(uint8_t* buf, int max_buf_size)
 {
-    auto const* const codecContext{this->AAC_encoder_ ? this->AAC_encoder_->GetAVCodecContext()
-                                                     : nullptr};
+    auto const* const codecContext{this->AAC_encoder_->GetAVCodecContext()};
     if (!buf || !codecContext || !codecContext->extradata)
     {
         return -1;

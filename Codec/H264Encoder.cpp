@@ -56,17 +56,17 @@ qint32 H264Encoder::Encode(quint8* rgba_buffer,
 
 qint32 H264Encoder::GetSequenceParams(quint8* out_buffer, qint32 out_buffer_size)
 {
-    if (!h264_encoder_->GetAVCodecContext())
+    auto const* context{this->h264_encoder_->GetAVCodecContext()};
+    if (!out_buffer || !context || !context->extradata)
     {
         return -1;
     }
-    AVCodecContext* codecContxt = h264_encoder_->GetAVCodecContext();
-    auto const size{codecContxt->extradata_size};
+    auto const size{context->extradata_size};
     if (size <= 0 || size > out_buffer_size)
     {
         return -1;
     }
-    memcpy(out_buffer, codecContxt->extradata, size);
+    memcpy(out_buffer, context->extradata, size);
     return size;
 }
 

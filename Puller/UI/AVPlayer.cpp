@@ -229,8 +229,11 @@ void AVPlayer::HandleStopStream()
 
 bool AVPlayer::HandleStartStream(QString const& streamAddr)
 {
-    //开始拉流
-    avDEMuxer_->Open(streamAddr.toStdString());
+    // 重复的播放通知不能覆盖仍在运行的线程。
+    if (!this->avDEMuxer_ || !this->avDEMuxer_->Open(streamAddr.toStdString()))
+    {
+        return false;
+    }
 
     //开始启动线程
     audioThread_.reset(new std::thread([this]() { this->audioPlay(); }));

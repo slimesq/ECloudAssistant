@@ -22,14 +22,8 @@ public:
 
 private:
     SwrContext* swr_context_;
-    int in_samplerate_ = 0;
-    int in_channels_ = 0;
-    int in_bits_per_sample_ = 0;
-    AVSampleFormat in_format_ = AV_SAMPLE_FMT_NONE;
-
     int out_samplerate_ = 0;
     int out_channels_ = 0;
-    int out_bits_per_sample_ = 0;
     AVSampleFormat out_format_ = AV_SAMPLE_FMT_NONE;
 };
 

@@ -1,6 +1,7 @@
 ﻿#ifndef AVDEMUXER_H
 #define AVDEMUXER_H
 #include "AV_Common.h"
+#include <atomic>
 #include <functional>
 #include <thread>
 

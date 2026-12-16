@@ -14,8 +14,7 @@ H264_Decoder::~H264_Decoder()
 
 int H264_Decoder::Open(AVCodecParameters const* codecParameters)
 {
-    //i
-    if (is_initial_ || !codecParameters)
+    if (is_initial_ || !codecParameters || !yuv_frame_)
     {
         return -1;
     }
@@ -30,17 +29,18 @@ int H264_Decoder::Open(AVCodecParameters const* codecParameters)
     //创建解码器上下文
     codecCtx_ = avcodec_alloc_context3(codec_);
     //复制解码器参数到上下文
-    if (avcodec_parameters_to_context(codecCtx_, codecParameters) < 0)
+    if (!codecCtx_ || avcodec_parameters_to_context(codecCtx_, codecParameters) < 0)
     {
+        avcodec_free_context(&this->codecCtx_);
         return -1;
     }
 
-    //设置加速属性
-    codecCtx_->flags |= AV_CODEC_FLAG2_FAST;
+    codecCtx_->flags2 |= AV_CODEC_FLAG2_FAST;
 
     //打开解码器
     if (avcodec_open2(codecCtx_, codec_, nullptr) != 0)
     {
+        avcodec_free_context(&this->codecCtx_);
         return -1;
     }
 
@@ -57,6 +57,7 @@ int H264_Decoder::Open(AVCodecParameters const* codecParameters)
                             codecCtx_->height,
                             AV_PIX_FMT_YUV420P))
     {
+        avcodec_free_context(&this->codecCtx_);
         return -1;
     }
     is_initial_ = true;
@@ -67,12 +68,8 @@ int H264_Decoder::Open(AVCodecParameters const* codecParameters)
 
 void H264_Decoder::Close()
 {
-    quit_ = true;
-    if (isRunning())
-    {
-        this->quit();
-        this->wait();
-    }
+    this->quit_ = true;
+    this->wait();
 }
 
 void H264_Decoder::run()
@@ -81,24 +78,37 @@ void H264_Decoder::run()
     AVPacketPtr packet;
     while (!quit_ && videoConver_)
     {
-        if (!video_queue_.pop(packet))
+        if (!packet && !this->video_queue_.pop(packet))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
-        if (avcodec_send_packet(codecCtx_, packet.get()))
+        // EAGAIN 时先取出已有帧，下一轮重试原包。
+        auto const result{avcodec_send_packet(this->codecCtx_, packet.get())};
+        if (result != AVERROR(EAGAIN))
         {
-            //如果是不为0，erro
-            break;
+            packet.reset();
+            if (result == AVERROR_INVALIDDATA)
+            {
+                continue;
+            }
+            if (result < 0)
+            {
+                break;
+            }
         }
         int ret = 0;
         while (ret >= 0)
         {
             //开始接收frame
             ret = avcodec_receive_frame(codecCtx_, yuv_frame_.get());
-            if (ret < 0)
+            if (ret == AVERROR(EAGAIN) || ret == AVERROR_INVALIDDATA)
             {
                 break;
+            }
+            if (ret < 0)
+            {
+                return;
             }
             //转换视频帧
             AVFramePtr outFrame = nullptr;

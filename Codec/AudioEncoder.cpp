@@ -12,8 +12,8 @@ AudioEncoder::~AudioEncoder()
 
 bool AudioEncoder::Open(AVConfig& config)
 {
-    //初始化编码器
-    if (is_initialized_)
+    // PCM 从单个缓冲区复制到 data[0]，只接收交错格式。
+    if (is_initialized_ || av_sample_fmt_is_planar(config.audio.format))
     {
         return false;
     }
@@ -69,12 +69,10 @@ bool AudioEncoder::Open(AVConfig& config)
 
 void AudioEncoder::Close()
 {
-    if (audio_resampler_)
-    {
-        audio_resampler_->Close();
-        audio_resampler_.reset();
-        audio_resampler_ = nullptr;
-    }
+    this->audio_resampler_.reset();
+    avcodec_free_context(&this->codecContext_);
+    this->is_initialized_ = false;
+    this->pts_ = 0;
 }
 
 uint32_t AudioEncoder::GetFrameSamples()
@@ -90,15 +88,19 @@ uint32_t AudioEncoder::GetFrameSamples()
 
 AVPacketPtr AudioEncoder::Encode(uint8_t const* pcm, int samples)
 {
+    if (!this->is_initialized_ || !pcm || samples <= 0)
+    {
+        return nullptr;
+    }
     AVFramePtr in_frame(av_frame_alloc(), [](AVFrame* ptr) { av_frame_free(&ptr); });
-    //初始化这个输入FRAME
+    if (!in_frame || av_channel_layout_copy(&in_frame->ch_layout, &codecContext_->ch_layout) < 0)
+    {
+        return nullptr;
+    }
     in_frame->sample_rate = codecContext_->sample_rate;
-    in_frame->format = AV_SAMPLE_FMT_FLT;
-    av_channel_layout_copy(&in_frame->ch_layout, &codecContext_->ch_layout);
+    in_frame->format = this->config_.audio.format;
     in_frame->nb_samples = samples;
-    in_frame->pts = pts_;
     in_frame->pts = av_rescale_q(pts_, {1, codecContext_->sample_rate}, codecContext_->time_base);
-    pts_ += in_frame->nb_samples;
 
     //创建内存
     if (av_frame_get_buffer(in_frame.get(), 0) < 0)
@@ -106,7 +108,7 @@ AVPacketPtr AudioEncoder::Encode(uint8_t const* pcm, int samples)
         return nullptr;
     }
 
-    //计算位数
+    // 每个声道的单个样本占用的字节数。
     int bytes_per_samples = av_get_bytes_per_sample(config_.audio.format);
     if (bytes_per_samples == 0)
     {
@@ -130,14 +132,9 @@ AVPacketPtr AudioEncoder::Encode(uint8_t const* pcm, int samples)
         return nullptr;
     }
 
+    this->pts_ += samples;
     AVPacketPtr av_packet(av_packet_alloc(), [](AVPacket* ptr) { av_packet_free(&ptr); });
-    //开始接收packet
-    ret = avcodec_receive_packet(codecContext_, av_packet.get());
-    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
-    {
-        return nullptr;
-    }
-    else if (ret < 0)
+    if (!av_packet || avcodec_receive_packet(codecContext_, av_packet.get()) < 0)
     {
         return nullptr;
     }

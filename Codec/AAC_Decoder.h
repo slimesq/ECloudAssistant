@@ -1,6 +1,7 @@
 ﻿#ifndef AAC_DECODER_H
 #define AAC_DECODER_H
 #include <QThread>
+#include <atomic>
 #include "AV_Common.h"
 
 class AudioResampler;
@@ -27,7 +28,7 @@ protected:
     virtual void run() override;
 
 private:
-    bool quit_ = false;
+    std::atomic_bool quit_{false};
     AVQueue<AVPacketPtr> audio_queue_;
     AVContext* avContext_ = nullptr;
     std::unique_ptr<AudioResampler> audioResampler_;

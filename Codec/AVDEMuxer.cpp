@@ -1,6 +1,7 @@
 ﻿#include "AVDEMuxer.h"
 #include "H264_Decoder.h"
 #include "AAC_Decoder.h"
+#include <chrono>
 
 AVDEMuxer::AVDEMuxer(AVContext* ac) : avContext_(ac)
 {
@@ -24,7 +25,10 @@ AVDEMuxer::~AVDEMuxer()
 
 bool AVDEMuxer::Open(std::string const& path)
 {
-    //启动线程去查询流消息
+    if (this->readthread_ || !this->pFormatCtx_)
+    {
+        return false;
+    }
     readthread_.reset(new std::thread([this, path]() { this->FetchStream(path); }));
     return true;
 }
@@ -40,59 +44,54 @@ void AVDEMuxer::Close()
         {
             readthread_->join();
             readthread_.reset();
-            readthread_ = nullptr;
         }
     }
     //释放这个封装格式上下文
     if (pFormatCtx_)
     {
         avformat_close_input(&pFormatCtx_);
-        pFormatCtx_ = nullptr;
     }
 }
 
 void AVDEMuxer::FetchStream(std::string const& path)
 {
-    bool ret = true;
-    //读流信息
-    //返回这个流查询结果
+    bool const ret{this->FetchStreamInfo(path)};
     if (streamCb_)
     {
-        ret = FetchStreamInfo(path);
         streamCb_(ret);
     }
     if (!ret)
     {
         return;
     }
-    //如果这个结果为true就是有流信息，我们开始读取数据；
-    AVPacketPtr packet = nullptr;
     while (!quit_ && pFormatCtx_)
     {
-        packet = AVPacketPtr(av_packet_alloc(), [](AVPacket* p) { av_packet_free(&p); });
-        //在开始读取
+        AVPacketPtr packet{av_packet_alloc(), [](AVPacket* p) { av_packet_free(&p); }};
+        if (!packet)
+        {
+            break;
+        }
         int r = av_read_frame(pFormatCtx_, packet.get());
         if (r == 0)  //读取成功
         {
-            if (packet->stream_index == videoIndex)  //h264数据包
+            // 解码线程因错误退出后，不再向无人消费的队列写入。
+            if (packet->stream_index == videoIndex && h264Decoder_->isRunning())
             {
                 //将数据传到这个264解码器队列中
                 h264Decoder_->put_packet(packet);
             }
-            else if (packet->stream_index == audioIndex)
+            else if (packet->stream_index == audioIndex && aacDecoder_->isRunning())
             {
                 //将数据传到AAC解码器队列
                 aacDecoder_->put_packet(packet);
             }
-            else
-            {
-                //释放包
-                av_packet_unref(packet.get());
-            }
+        }
+        else if (r == AVERROR(EAGAIN))
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
         else
         {
-            av_packet_unref(packet.get());
             break;
         }
     }
@@ -131,7 +130,7 @@ bool AVDEMuxer::FetchStreamInfo(std::string const& path)
         }
         else if (pFormatCtx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
         {
-            //更新视频流索引
+            //更新音频流索引
             audioIndex = i;
             //时长
             avContext_->audioDuration =
@@ -144,8 +143,6 @@ bool AVDEMuxer::FetchStreamInfo(std::string const& path)
         //初始化视频解码器
         if (h264Decoder_->Open(pFormatCtx_->streams[videoIndex]->codecpar) != 0)
         {
-            h264Decoder_.reset();
-            h264Decoder_ = nullptr;
             return false;
         }
     }
@@ -154,12 +151,14 @@ bool AVDEMuxer::FetchStreamInfo(std::string const& path)
         //初始化音频解码器
         if (aacDecoder_->Open(pFormatCtx_->streams[audioIndex]->codecpar) != 0)
         {
-            aacDecoder_.reset();
-            aacDecoder_ = nullptr;
+            if (videoIndex != -1)
+            {
+                this->h264Decoder_->Close();
+            }
             return false;
         }
     }
-    return true;
+    return videoIndex != -1 || audioIndex != -1;
 }
 
 double AVDEMuxer::audioDuration()

@@ -25,20 +25,25 @@ void AudioResampler::Close()
 int AudioResampler::Convert(AVFramePtr in_frame, AVFramePtr& out_frame)
 {
     //重采样
-    if (!swr_context_)
+    if (!swr_context_ || !in_frame || in_frame->sample_rate <= 0)
     {
         return -1;
     }
 
     //更新输出参数
     out_frame.reset(av_frame_alloc(), [](AVFrame* ptr) { av_frame_free(&ptr); });
+    if (!out_frame)
+    {
+        return -1;
+    }
     out_frame->sample_rate = out_samplerate_;
     out_frame->format = out_format_;
     av_channel_layout_default(&out_frame->ch_layout, out_channels_);
     int64_t delay = swr_get_delay(swr_context_, in_frame->sample_rate);
     out_frame->nb_samples = av_rescale_rnd(
         delay + in_frame->nb_samples, out_samplerate_, in_frame->sample_rate, AV_ROUND_UP);
-    out_frame->pts = out_frame->pkt_dts = in_frame->pts;
+    out_frame->pts = in_frame->pts;
+    out_frame->pkt_dts = in_frame->pkt_dts;
 
     //获取内存
     if (av_frame_get_buffer(out_frame.get(), 0) != 0)
@@ -48,18 +53,17 @@ int AudioResampler::Convert(AVFramePtr in_frame, AVFramePtr& out_frame)
 
     //开始重采样
     int len = swr_convert(swr_context_,
-                          (uint8_t**)&out_frame->data,
+                          out_frame->extended_data,
                           out_frame->nb_samples,
-                          (uint8_t const**)in_frame->data,
+                          const_cast<uint8_t const**>(in_frame->extended_data),
                           in_frame->nb_samples);
     if (len < 0)
     {
         //清空内存
         out_frame.reset();
-        out_frame = nullptr;
         return -1;
     }
-    //更新实际样品数
+    // 每个声道实际输出的采样点数。
     out_frame->nb_samples = len;
     return len;
 }
@@ -104,14 +108,8 @@ bool AudioResampler::Open(int in_samplerate,
         return false;
     }
 
-    in_samplerate_ = in_samplerate;
-    in_channels_ = in_channels;
-    in_bits_per_sample_ = av_get_bytes_per_sample(in_format);
-    in_format_ = in_format;
-
     out_samplerate_ = out_samplerate;
     out_channels_ = out_channels;
-    out_bits_per_sample_ = av_get_bytes_per_sample(out_format);
     out_format_ = out_format;
     return true;
 }

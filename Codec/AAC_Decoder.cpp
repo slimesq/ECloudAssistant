@@ -29,15 +29,16 @@ int AAC_Decoder::Open(AVCodecParameters const* codecParameters)
     //我们去创建一个解码器上下文
     codecCtx_ = avcodec_alloc_context3(codec_);
     //复制这个解码器参数 codecParameters->codecCtx_
-    if (avcodec_parameters_to_context(codecCtx_, codecParameters) < 0)  //赋值失败
+    if (!codecCtx_ || avcodec_parameters_to_context(codecCtx_, codecParameters) < 0)  //赋值失败
     {
+        avcodec_free_context(&this->codecCtx_);
         return -1;
     }
-    //设置一个属性，来去加速这个解码速度
-    codecCtx_->flags |= AV_CODEC_FLAG2_FAST;
+    codecCtx_->flags2 |= AV_CODEC_FLAG2_FAST;
     //打开解码器
     if (avcodec_open2(codecCtx_, codec_, nullptr) != 0)
     {
+        avcodec_free_context(&this->codecCtx_);
         return -1;
     }
 
@@ -53,6 +54,7 @@ int AAC_Decoder::Open(AVCodecParameters const* codecParameters)
                                2,
                                AV_SAMPLE_FMT_S16))
     {
+        avcodec_free_context(&this->codecCtx_);
         return -1;
     }
     is_initial_ = true;
@@ -63,13 +65,8 @@ int AAC_Decoder::Open(AVCodecParameters const* codecParameters)
 
 void AAC_Decoder::Close()
 {
-    //将标志位置为true
-    quit_ = true;
-    if (isRunning())
-    {
-        this->quit();
-        this->wait();
-    }
+    this->quit_ = true;
+    this->wait();
 }
 
 void AAC_Decoder::run()
@@ -82,27 +79,31 @@ void AAC_Decoder::run()
     AVFramePtr outframe = nullptr;  //重采样之后的音频帧
     AVFramePtr pFrame =
         AVFramePtr(av_frame_alloc(), [](AVFrame* p) { av_frame_free(&p); });  //解码帧
-    while (!quit_ && audioResampler_)
+    while (!quit_ && pFrame)
     {
-        //获取这个包队列
-        if (!audio_queue_.size())  //为空，我们就要去休眠
+        if (!pkt && !this->audio_queue_.pop(pkt))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
-        //pop
-        audio_queue_.pop(pkt);
-        //开始解码aac
-        if (avcodec_send_packet(codecCtx_, pkt.get()))
+        // EAGAIN 时先取出已有帧，下一轮重试原包。
+        auto const result{avcodec_send_packet(this->codecCtx_, pkt.get())};
+        if (result != AVERROR(EAGAIN))
         {
-            //如果不为0，error
-            break;
+            pkt.reset();
+            if (result == AVERROR_INVALIDDATA)
+            {
+                continue;
+            }
+            if (result < 0)
+            {
+                break;
+            }
         }
-        //开始接收
         while (true)
         {
             ret = avcodec_receive_frame(codecCtx_, pFrame.get());
-            if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
+            if (ret == AVERROR(EAGAIN) || ret == AVERROR_INVALIDDATA)
             {
                 break;
             }

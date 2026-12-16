@@ -52,14 +52,17 @@ void VideoConverter::Close()
 
 qint32 VideoConverter::Convert(AVFramePtr in_frame, AVFramePtr& out_frame)
 {
-    //格式转换 可以转换像素或者是格式
-    if (!swsContext_)
+    if (!swsContext_ || !in_frame)
     {
         return -1;
     }
 
     //创建输出帧
     out_frame.reset(av_frame_alloc(), [](AVFrame* ptr) { av_frame_free(&ptr); });
+    if (!out_frame)
+    {
+        return -1;
+    }
 
     //初始化输出帧
     out_frame->width = width_;

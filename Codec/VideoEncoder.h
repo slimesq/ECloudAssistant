@@ -19,7 +19,6 @@ public:
 
 private:
     qint64 pts_;
-    bool force_idr_;
     AVFramePtr rgba_frame_;
     AVPacketPtr h264_packet_;
     std::unique_ptr<VideoConverter> converter_;

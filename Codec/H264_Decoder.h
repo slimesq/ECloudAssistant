@@ -17,8 +17,9 @@ public:
         video_queue_.push(packet);
     }
 
-protected:
     void Close();
+
+protected:
     virtual void run() override;
 
 private:
