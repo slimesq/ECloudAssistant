@@ -13,7 +13,7 @@ public:
 public:
     virtual bool Open(AVConfig& config) override;
     virtual void Close() override;
-    uint32_t GetFrameSamples();
+    uint32_t GetSamplesPerFrame() const noexcept;
     AVPacketPtr Encode(uint8_t const* pcm, int samples);
 
 private:

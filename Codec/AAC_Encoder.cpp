@@ -49,13 +49,9 @@ void AACEncoder::Close()
     this->AAC_encoder_->Close();
 }
 
-int AACEncoder::GetFrames()
+uint32_t AACEncoder::GetSamplesPerFrame() const noexcept
 {
-    if (!AAC_encoder_->GetAVCodecContext())
-    {
-        return -1;
-    }
-    return AAC_encoder_->GetFrameSamples();
+    return this->AAC_encoder_->GetSamplesPerFrame();
 }
 
 int AACEncoder::GetSpecificConfig(uint8_t* buf, int max_buf_size)

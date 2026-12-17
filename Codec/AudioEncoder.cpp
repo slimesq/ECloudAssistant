@@ -75,15 +75,10 @@ void AudioEncoder::Close()
     this->pts_ = 0;
 }
 
-uint32_t AudioEncoder::GetFrameSamples()
+uint32_t AudioEncoder::GetSamplesPerFrame() const noexcept
 {
-    //获取帧数
-    if (is_initialized_)
-    {
-        return codecContext_->frame_size;
-    }
-
-    return 0;
+    // 一帧音频中每个声道的采样点数。
+    return this->is_initialized_ ? this->codecContext_->frame_size : 0;
 }
 
 AVPacketPtr AudioEncoder::Encode(uint8_t const* pcm, int samples)

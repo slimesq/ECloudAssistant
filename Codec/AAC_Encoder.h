@@ -13,7 +13,7 @@ public:
 public:
     bool Open(int samplerate, int channels, int format, int bitrate_kbps);
     void Close();
-    int GetFrames();
+    uint32_t GetSamplesPerFrame() const noexcept;
     int GetSpecificConfig(uint8_t* buf, int max_buf_size);
     AVPacketPtr Encode(uint8_t const* pcm, int samples);
     inline int GetChannel()

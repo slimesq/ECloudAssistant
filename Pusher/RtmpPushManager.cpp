@@ -174,20 +174,24 @@ void RtmpPushManager::EncodeVideo()
 
 void RtmpPushManager::EncodeAudio()
 {
+    int const samplesPerFrame{static_cast<int>(this->aac_encoder_->GetSamplesPerFrame())};
+    if (samplesPerFrame <= 0)
+    {
+        return;
+    }
+
     // 准备buffer存放音频数据
     std::shared_ptr<uint8_t> pcm_buffer(new uint8_t[48000 * 8], std::default_delete<uint8_t[]>());
-    // 获取样本数
-    uint32_t frame_samples = aac_encoder_->GetFrames();
     while (!exit_ && isConnect)
     {
-        if (audio_Capture_->GetSamples() >= (int)frame_samples)
+        if (this->audio_Capture_->GetSamples() >= samplesPerFrame)
         {
-            if (audio_Capture_->Read(pcm_buffer.get(), frame_samples) != frame_samples)
+            if (this->audio_Capture_->Read(pcm_buffer.get(), samplesPerFrame) != samplesPerFrame)
             {
                 continue;  // 数据不全
             }
             // 编码aac
-            AVPacketPtr pkt_ptr = aac_encoder_->Encode(pcm_buffer.get(), frame_samples);
+            AVPacketPtr pkt_ptr = this->aac_encoder_->Encode(pcm_buffer.get(), samplesPerFrame);
             if (pkt_ptr)
             {
                 // 推送
