@@ -24,7 +24,8 @@ OpenGLRender::OpenGLRender(QWidget* parent, Qt::WindowFlags f) : QOpenGLWidget(p
     label_->setTextFormat(Qt::PlainText);
     label_->setWordWrap(true);
     label_->setStyleSheet(QStringLiteral("color: #f2f2f2; background-color: #121212;"));
-    label_->setMovie(new QMovie(QStringLiteral(":/UI/brown/center/loading.gif"), QByteArray(), label_));
+    label_->setMovie(
+        new QMovie(QStringLiteral(":/UI/brown/center/loading.gif"), QByteArray(), label_));
     if (parent)
     {
         this->resize(parent->size());
@@ -99,7 +100,7 @@ void OpenGLRender::showEvent(QShowEvent* event)
     }
 }
 
-void OpenGLRender::ShowStreamUnavailable(const QString& reason)
+void OpenGLRender::ShowStreamUnavailable(QString const& reason)
 {
     if (label_)
     {
@@ -122,7 +123,8 @@ void OpenGLRender::initializeGL()
 
     this->program_ = new QOpenGLShaderProgram{};
     if (!this->program_->addShaderFromSourceFile(QOpenGLShader::Vertex, ":/UI/brown/vertex.vsh") ||
-        !this->program_->addShaderFromSourceFile(QOpenGLShader::Fragment, ":/UI/brown/fragment.fsh") ||
+        !this->program_->addShaderFromSourceFile(QOpenGLShader::Fragment,
+                                                 ":/UI/brown/fragment.fsh") ||
         !this->program_->link() || !this->program_->bind())
     {
         qWarning() << "着色器初始化失败" << this->program_->log();
@@ -200,8 +202,9 @@ void OpenGLRender::UpdateVideoRect()
         return;
     }
 
-    const QSize scaled = m_size.scaled(size(), Qt::KeepAspectRatio);
-    m_rect = QRect(QPoint((width() - scaled.width()) / 2, (height() - scaled.height()) / 2), scaled);
+    QSize const scaled = m_size.scaled(size(), Qt::KeepAspectRatio);
+    m_rect =
+        QRect(QPoint((width() - scaled.width()) / 2, (height() - scaled.height()) / 2), scaled);
 }
 
 void OpenGLRender::paintGL()
@@ -223,11 +226,11 @@ void OpenGLRender::paintGL()
     }
 
     // 鼠标使用 Qt 逻辑坐标，OpenGL 视口以帧缓冲像素计，并从左下角起算。
-    const qreal scale = devicePixelRatioF();
-    const int left = qRound(m_rect.x() * scale);
-    const int top = qRound(m_rect.y() * scale);
-    const int right = qRound((m_rect.x() + m_rect.width()) * scale);
-    const int bottom = qRound((m_rect.y() + m_rect.height()) * scale);
+    qreal const scale = devicePixelRatioF();
+    int const left = qRound(m_rect.x() * scale);
+    int const top = qRound(m_rect.y() * scale);
+    int const right = qRound((m_rect.x() + m_rect.width()) * scale);
+    int const bottom = qRound((m_rect.y() + m_rect.height()) * scale);
     glViewport(left, qRound(height() * scale) - bottom, right - left, bottom - top);
 
     texY_->bind(0);
@@ -288,8 +291,8 @@ void OpenGLRender::initTexYUV420P(AVFramePtr frame)
     };
 
     // YUV420P 的色度平面宽高减半，奇数向上取整。
-    const int chromaWidth{(frame->width + 1) / 2};
-    const int chromaHeight{(frame->height + 1) / 2};
+    int const chromaWidth{(frame->width + 1) / 2};
+    int const chromaHeight{(frame->height + 1) / 2};
     this->texY_ = createTexture(frame->width, frame->height);
     this->texU_ = createTexture(chromaWidth, chromaHeight);
     this->texV_ = createTexture(chromaWidth, chromaHeight);
