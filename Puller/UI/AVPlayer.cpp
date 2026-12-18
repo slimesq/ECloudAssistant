@@ -23,8 +23,6 @@ AVPlayer::~AVPlayer()
 AVPlayer::AVPlayer(EventLoop* loop, QWidget* parent) : OpenGLRender(parent), loop_(loop)
 {
     setFocus();
-    //设置窗口属性
-    this->resize(parentWidget()->size());
     //设置无边框
     this->setWindowFlags(Qt::FramelessWindowHint);
     //背景颜色

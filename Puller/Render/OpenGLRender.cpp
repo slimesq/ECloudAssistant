@@ -1,10 +1,9 @@
 ﻿#include "OpenGLRender.h"
-//添加着色器
+#include <QDebug>
 #include <QMovie>
 #include <QShowEvent>
-#include <QResizeEvent>
+#include <QSurfaceFormat>
 #include <utility>
-#include "defin.h"
 
 static GLfloat vertices[] = {1.0f,  1.0f,  0.0f, 1.0f, 1.0f, 1.0f,  -1.0f, 0.0f, 1.0f, 0.0f,
                              -1.0f, -1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f,  0.0f, 0.0f, 1.0f};
@@ -14,6 +13,11 @@ static GLuint indices[] = {0, 1, 3, 1, 2, 3};
 
 OpenGLRender::OpenGLRender(QWidget* parent, Qt::WindowFlags f) : QOpenGLWidget(parent, f)
 {
+    auto format{this->format()};
+    format.setVersion(3, 3);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    this->setFormat(format);
+
     this->setMouseTracking(true);
     label_ = new QLabel(this);
     label_->setAlignment(Qt::AlignCenter);
@@ -21,15 +25,17 @@ OpenGLRender::OpenGLRender(QWidget* parent, Qt::WindowFlags f) : QOpenGLWidget(p
     label_->setWordWrap(true);
     label_->setStyleSheet(QStringLiteral("color: #f2f2f2; background-color: #121212;"));
     label_->setMovie(new QMovie(QStringLiteral(":/UI/brown/center/loading.gif"), QByteArray(), label_));
-    label_->resize(parent->size());
-    this->resize(parent->size());
+    if (parent)
+    {
+        this->resize(parent->size());
+    }
+    this->label_->resize(this->size());
     this->setMinimumSize(400, 250);
 }
 
 OpenGLRender::~OpenGLRender()
 {
-    //释放opengl上下文
-    if (!isValid())
+    if (!this->isValid() || !this->program_)
     {
         return;
     }
@@ -52,10 +58,9 @@ void OpenGLRender::Repaint(AVFramePtr frame)
     {
         return;
     }
-    //开始绘制的时候去结束
+    // 收到首帧后移除加载动画。
     if (label_)
     {
-        label_->hide();
         delete label_;
         label_ = nullptr;
     }
@@ -109,21 +114,29 @@ void OpenGLRender::ShowStreamUnavailable(const QString& reason)
 
 void OpenGLRender::initializeGL()
 {
-    //初始化opengl
-    initializeOpenGLFunctions();
+    if (!this->initializeOpenGLFunctions())
+    {
+        qWarning() << "OpenGL 3.3 Core 初始化失败" << this->format();
+        return;
+    }
 
-    //加载脚本 顶点着色器，片段着色器
-    program_ = new QOpenGLShaderProgram();
-    program_->addShaderFromSourceFile(QOpenGLShader::Vertex, ":/UI/brown/vertex.vsh");
-    program_->addShaderFromSourceFile(QOpenGLShader::Fragment, ":/UI/brown/fragment.fsh");
-    //链接
-    program_->link();
+    this->program_ = new QOpenGLShaderProgram{};
+    if (!this->program_->addShaderFromSourceFile(QOpenGLShader::Vertex, ":/UI/brown/vertex.vsh") ||
+        !this->program_->addShaderFromSourceFile(QOpenGLShader::Fragment, ":/UI/brown/fragment.fsh") ||
+        !this->program_->link() || !this->program_->bind())
+    {
+        qWarning() << "着色器初始化失败" << this->program_->log();
+        delete this->program_;
+        this->program_ = nullptr;
+        return;
+    }
 
-    //绑定YUV变量值
-    program_->bind();
+    // 每个采样值占一字节，按各平面的实际行跨度读取。
+    this->options_.setAlignment(1);
+    // 三个采样器分别使用纹理单元 0、1、2。
     program_->setUniformValue("tex_y", 0);
     program_->setUniformValue("tex_u", 1);
-    program_->setUniformValue("tex_v", 2);  //后面数值就是索引，通过这个索引来去赋值
+    program_->setUniformValue("tex_v", 2);
 
     //赋值这个坐标和纹理
     GLuint posAttr = GLuint(program_->attributeLocation("aPos"));
@@ -193,6 +206,10 @@ void OpenGLRender::UpdateVideoRect()
 
 void OpenGLRender::paintGL()
 {
+    if (!this->program_)
+    {
+        return;
+    }
     //重绘制之前清空上一次颜色
     glClear(GL_COLOR_BUFFER_BIT);
 
@@ -224,27 +241,22 @@ void OpenGLRender::paintGL()
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
 
-    //释放纹理
-    texY_->release();
-    texU_->release();
-    texV_->release();
-    //释放这个着色器程序
+    // 分别解绑三个纹理单元，保留纹理供下一帧复用。
+    this->texV_->release(2);
+    this->texU_->release(1);
+    this->texY_->release(0);
     program_->release();
 }
 
 void OpenGLRender::repaintTexYUV420P(AVFramePtr frame)
 {
-    //更新yuv420p纹理
+    // 仅在首帧或分辨率变化时分配纹理。
     if (frame->width != m_size.width() || frame->height != m_size.height())
     {
-        //释放yuv420p,重新初始化这个yuv
-        freeTexYUV420P();
+        this->freeTexYUV420P();
+        this->initTexYUV420P(frame);
     }
-    //重新初始化
-    initTexYUV420P(frame);
 
-    //传值
-    options_.setImageHeight(frame->height);
     options_.setRowLength(frame->linesize[0]);
     //设置图片数据
     texY_->setData(QOpenGLTexture::Red,
@@ -265,64 +277,30 @@ void OpenGLRender::repaintTexYUV420P(AVFramePtr frame)
 
 void OpenGLRender::initTexYUV420P(AVFramePtr frame)
 {
-    //初始化420p
-    //初始化yuv纹理
-    if (!texY_)
-    {
-        texY_ = new QOpenGLTexture(QOpenGLTexture::Target2D);
-        //设置大小
-        texY_->setSize(frame->width, frame->height);
-        //纹理属性
-        texY_->setMinMagFilters(QOpenGLTexture::LinearMipMapLinear, QOpenGLTexture::Linear);
-        texY_->setFormat(QOpenGLTexture::R8_UNorm);
-        texY_->allocateStorage();
-        //更新宽高
-        m_size.setWidth(frame->width);
-        m_size.setHeight(frame->height);
-        //重置宽高
-        UpdateVideoRect();
-    }
-    if (!texU_)
-    {
-        texU_ = new QOpenGLTexture(QOpenGLTexture::Target2D);
-        //设置大小
-        texU_->setSize(frame->width / 2, frame->height / 2);
-        //纹理属性
-        texU_->setMinMagFilters(QOpenGLTexture::LinearMipMapLinear, QOpenGLTexture::Linear);
-        texU_->setFormat(QOpenGLTexture::R8_UNorm);
-        texU_->allocateStorage();
-    }
-    if (!texV_)
-    {
-        texV_ = new QOpenGLTexture(QOpenGLTexture::Target2D);
-        //设置大小
-        texV_->setSize(frame->width / 2, frame->height / 2);
-        //纹理属性
-        texV_->setMinMagFilters(QOpenGLTexture::LinearMipMapLinear, QOpenGLTexture::Linear);
-        texV_->setFormat(QOpenGLTexture::R8_UNorm);
-        texV_->allocateStorage();
-    }
+    auto const createTexture = [](int _width, int _height) {
+        auto* texture{new QOpenGLTexture{QOpenGLTexture::Target2D}};
+        texture->setSize(_width, _height);
+        texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+        texture->setWrapMode(QOpenGLTexture::ClampToEdge);
+        texture->setFormat(QOpenGLTexture::R8_UNorm);
+        texture->allocateStorage();
+        return texture;
+    };
+
+    // YUV420P 的色度平面宽高减半，奇数向上取整。
+    const int chromaWidth{(frame->width + 1) / 2};
+    const int chromaHeight{(frame->height + 1) / 2};
+    this->texY_ = createTexture(frame->width, frame->height);
+    this->texU_ = createTexture(chromaWidth, chromaHeight);
+    this->texV_ = createTexture(chromaWidth, chromaHeight);
+    this->m_size = QSize{frame->width, frame->height};
+    this->UpdateVideoRect();
 }
 
 void OpenGLRender::freeTexYUV420P()
 {
-    //释放资源
-    if (texY_)
-    {
-        texY_->destroy();
-        delete texY_;
-        texY_ = nullptr;
-    }
-    if (texU_)
-    {
-        texU_->destroy();
-        delete texU_;
-        texU_ = nullptr;
-    }
-    if (texV_)
-    {
-        texV_->destroy();
-        delete texV_;
-        texV_ = nullptr;
-    }
+    delete this->texY_;
+    delete this->texU_;
+    delete this->texV_;
+    this->texY_ = this->texU_ = this->texV_ = nullptr;
 }

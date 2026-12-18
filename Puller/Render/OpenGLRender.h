@@ -38,15 +38,15 @@ private:
 private:
     QLabel* label_ = nullptr;
 
-    QOpenGLTexture* texY_ = nullptr;
-    QOpenGLTexture* texU_ = nullptr;
-    QOpenGLTexture* texV_ = nullptr;
-    QOpenGLShaderProgram* program_ = nullptr;
-    QOpenGLPixelTransferOptions options_;
+    QOpenGLTexture* texY_ = nullptr;           // 存储亮度分量 Y
+    QOpenGLTexture* texU_ = nullptr;           // 存储色度分量 U
+    QOpenGLTexture* texV_ = nullptr;           // 存储色度分量 V
+    QOpenGLShaderProgram* program_ = nullptr;  // 处理顶点坐标并将 YUV 转为 RGB
+    QOpenGLPixelTransferOptions options_;      // 指定上传纹理时各平面的行跨度
 
-    GLuint VBO = 0;
-    GLuint VAO = 0;
-    GLuint EBO = 0;
+    GLuint VBO = 0;  // 存储顶点位置和纹理坐标
+    GLuint VAO = 0;  // 记录顶点属性的读取方式和 EBO 绑定
+    GLuint EBO = 0;  // 存储组成两个三角形的顶点索引
     AVFramePtr pendingFrame_;
     QSize m_size;
     QRect m_rect;
