@@ -5,16 +5,22 @@
 #include <QSurfaceFormat>
 #include <utility>
 
+// clang-format off
+// 每个顶点依次存放位置 (x, y, z) 和纹理坐标 (u, v)。
 static GLfloat vertices[] = {
-    // x      y      z       u     v
-    1.0f,  1.0f,  0.0f, 1.0f, 1.0f,  // 顶点 0
-    1.0f,  -1.0f, 0.0f, 1.0f, 0.0f,  // 顶点 1
-    -1.0f, -1.0f, 0.0f, 0.0f, 0.0f,  // 顶点 2
-    -1.0f, 1.0f,  0.0f, 0.0f, 1.0f   // 顶点 3
+    // x      y     z      u     v
+     1.0f,  1.0f, 0.0f,  1.0f, 1.0f,  // 顶点 0
+     1.0f, -1.0f, 0.0f,  1.0f, 0.0f,  // 顶点 1
+    -1.0f, -1.0f, 0.0f,  0.0f, 0.0f,  // 顶点 2
+    -1.0f,  1.0f, 0.0f,  0.0f, 1.0f,  // 顶点 3
 };
 
-//索引
-static GLuint indices[] = {0, 1, 3, 1, 2, 3};
+// 每三个索引组成一个三角形。两个三角形共用顶点 1 和 3 之间的边。
+static GLuint indices[] = {
+    0, 1, 3,  // 第一个三角形
+    1, 2, 3,  // 第二个三角形
+};
+// clang-format on
 
 OpenGLRender::OpenGLRender(QWidget* parent, Qt::WindowFlags f) : QOpenGLWidget(parent, f)
 {
