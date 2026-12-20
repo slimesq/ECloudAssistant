@@ -126,6 +126,7 @@ int RtmpPublisher::OpenUrl(std::string url, int msec)
 
 int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
 {
+    // 连接或数据无效时返回错误，等待发布确认期间跳过当前帧。
     if (!this->rtmp_conn_ || this->rtmp_conn_->IsClosed() || !_data || _size == 0)
     {
         return -1;
@@ -135,6 +136,7 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
         return 0;
     }
 
+    // 遍历 Annex B 数据，记录各 NAL 的范围并计算封装后的总长度。
     std::vector<H264Parser::Nal> nals;
     uint64_t payloadSize{5};  // FLV 视频头、AVCPacketType、CompositionTime
     bool isKeyFrame{false};
@@ -147,15 +149,18 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
             break;
         }
         nals.push_back(nal);
-        isKeyFrame |= (*nal.first & 0x1f) == 5;
+        isKeyFrame |= (*nal.first & 0x1f) == 5;  // 任一 NAL 为 IDR 切片即判为关键帧。
         payloadSize += 4 + static_cast<uint64_t>(nal.second - nal.first);
         next = nal.second;
     }
+
+    // RTMP 消息长度字段只有 24 位。
     if (nals.empty() || payloadSize > 0xffffff)
     {
         return -1;
     }
 
+    // 开始或恢复推流时，等待首个 IDR 帧。
     const bool firstKeyFrame{this->media_info_.video_codec_id == RTMP_CODEC_ID_H264 &&
                              !this->has_key_frame_};
     if (firstKeyFrame)
@@ -164,6 +169,8 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
         {
             return 0;
         }
+
+        // 在 IDR 帧前依次发送 AVC 序列头和可选的 AAC 序列头。
         if (!rtmp_conn_->SendVideoData(0, avc_sequence_header_, avc_sequence_header_size_) ||
             (aac_sequence_header_size_ > 0 &&
              !rtmp_conn_->SendAudioData(0, aac_sequence_header_, aac_sequence_header_size_)))
@@ -175,9 +182,11 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
     auto const size{static_cast<uint32_t>(payloadSize)};
     std::shared_ptr<char> payload{new char[size], std::default_delete<char[]>{}};
     auto* const body{payload.get()};
-    body[0] = isKeyFrame ? 0x17 : 0x27;
-    body[1] = 1;
-    WriteUint24BE(body + 2, 0);
+    body[0] = isKeyFrame ? 0x17 : 0x27;  // 高 4 位标记帧类型，低 4 位为 AVC。
+    body[1] = 1;                         // AVCPacketType 为 1，表示 NALU 数据。
+    WriteUint24BE(body + 2, 0);          // 无 B 帧，PTS 与 DTS 的差值为 0。
+
+    // 用 4 字节大端长度替换每个 NAL 的起始码。
     auto* output{body + 5};
     for (auto const& nal : nals)
     {
@@ -186,14 +195,16 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
         std::memcpy(output + 4, nal.first, length);
         output += 4 + length;
     }
+
+    // 按毫秒时间戳提交视频帧，失败后等下一个 IDR 帧重发序列头。
     if (!rtmp_conn_->SendVideoData(timestamp_.Elapsed(), payload, size))
     {
-        // 下一次从可以独立解码的关键帧恢复。
         has_key_frame_ = false;
         return -1;
     }
     if (firstKeyFrame)
     {
+        // 首个 IDR 帧提交成功后，允许发送普通 AAC 帧。
         this->has_key_frame_ = true;
     }
     return 0;
@@ -201,19 +212,23 @@ int RtmpPublisher::PushVideoFrame(uint8_t const* _data, uint32_t _size)
 
 int RtmpPublisher::PushAudioFrame(uint8_t* data, uint32_t size)
 {
+    // 连接无效或音频帧长度为 0 时返回错误。
     if (rtmp_conn_ == nullptr || rtmp_conn_->IsClosed() || size <= 0)
     {
         return -1;
     }
+
+    // 首个视频关键帧提交成功后才发送 AAC 帧，发送队列积压时跳过当前帧。
     if (CanSendMedia() && this->media_info_.audio_codec_id == RTMP_CODEC_ID_AAC &&
         this->has_key_frame_)
     {
-        uint64_t timestamp = timestamp_.Elapsed();
+        uint64_t timestamp = timestamp_.Elapsed();  // 与视频共用毫秒时钟。
         uint32_t play_size = size + 2;
         std::shared_ptr<char> payload(new char[size + 2], std::default_delete<char[]>());
-        //填充字段
-        payload.get()[0] = 0xAF;
-        payload.get()[1] = 1;
+
+        // 在 AAC 帧前添加 2 字节的 FLV 音频头。
+        payload.get()[0] = 0xAF;  // 高 4 位为 10，表示 AAC。
+        payload.get()[1] = 1;     // AACPacketType 为 1，表示原始 AAC 帧。
         memcpy(payload.get() + 2, data, size);
         rtmp_conn_->SendAudioData(timestamp, payload, play_size);
     }
