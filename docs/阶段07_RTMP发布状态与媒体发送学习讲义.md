@@ -138,7 +138,7 @@ SendVideoData(0, AVC 配置)
 
 ### 4.3 遍历整个 Annex B 输入来识别 IDR
 
-`RtmpPushManager::PushVideo()` 保留完整的 Annex B 数据。发布器用 `H264Parser::findNal()` 逐个取出 NAL，以 `首字节 & 0x1F` 判断类型。即使开头是 SPS（7）和 PPS（8），只要后面有 IDR 切片（5），就会将该帧标为关键帧。参见 [FFmpeg 的 H.264 类型定义](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/h264.h)。
+`RtmpPushManager::PushVideo()` 原样转交编码器输出的 Annex B 数据。发布器用 `H264Parser::findNal()` 逐个取出 NAL，以 `首字节 & 0x1F` 判断类型。例如，F 的第一个 NAL 可能是 SEI（补充增强信息，类型 6）。只要包中有一个 IDR 切片（类型 5），发布器就将该帧标为关键帧。参见 [FFmpeg 的 H.264 类型定义](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/h264.h)。
 
 ## 5. AVC/AAC 配置和普通数据怎样封装
 
@@ -168,17 +168,18 @@ RTMP 音视频消息沿用传统 FLV 的**媒体负载**格式，省略 FLV 文�
 
 `PushVideoFrame()` 保留 NAL 的顺序，把三字节或四字节的 Annex B 起始码换成四字节大端长度。长度包括 NAL 头，不计起始码和长度字段本身。
 
-假设 F 的 `encodedFrame` 中只有 SPS、PPS 和一个 IDR 切片，`findNal()` 返回的三段长度依次为 25、5 和 59954 字节。发布器第一次遍历时记录各段的位置并计算总长，第二次遍历时写入长度和数据。
+假设 F 的 `encodedFrame` 包含一个 34 字节的 SEI 和一个 59954 字节的 IDR 切片。发布器第一次遍历时记录各段的位置并计算总长，第二次遍历时写入长度和数据。
 
 ```text
 媒体头    17 01 00 00 00
-SPS       00 00 00 19 | 25 字节
-PPS       00 00 00 05 | 5 字节
+SEI       00 00 00 22 | 34 字节
 IDR       00 00 EA 32 | 59954 字节
-负载总长  5 + (4 + 25) + (4 + 5) + (4 + 59954) = 60001 字节
+负载总长  5 + (4 + 34) + (4 + 59954) = 60001 字节
 ```
 
-看第二字节即可区分消息。F 以 `17 01` 开头，即使含有 SPS 和 PPS，仍是视频数据。单独构造的 AVC 配置以 `17 00` 开头。接下来三个字节是有符号的 `CompositionTime`，表示 `PTS - DTS`（毫秒），项目固定写 0。参见 [FFmpeg 的 FLV 封装实现](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavformat/flvenc.c)。
+解码所需的 SPS、PPS 已随 `17 00` 序列头单独发送。ENET 会向[中途加入的播放器](#late-join)补发缓存的序列头。
+
+F 以 `17 01` 开头，表示关键帧数据。紧随其后的三个字节是有符号的 `CompositionTime`，表示 `PTS - DTS`（毫秒），项目固定写 0。参见 [FFmpeg 的 FLV 封装实现](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavformat/flvenc.c)。
 
 真实的 NAL 数量和长度随编码输出变化。若没有有效 NAL，或完整负载超过 24 位消息长度上限 `0xFFFFFF`，`PushVideoFrame()` 返回 `-1`。
 

@@ -34,24 +34,15 @@ qint32 H264Encoder::Encode(quint8* rgba_buffer,
                            quint32 size,
                            std::vector<quint8>& out_frame)
 {
-    //编码264
-    out_frame.clear();
     AVPacketPtr pkt = h264_encoder_->Encode(rgba_buffer, width, height, size);
     if (!pkt || pkt->size <= 0)
     {
+        out_frame.clear();
         return -1;
     }
-    // 关键帧先附带编码参数。
-    if (IsKeyFrame(pkt))
-    {
-        const auto* context = h264_encoder_->GetAVCodecContext();
-        if (context->extradata_size > 0)
-        {
-            out_frame.assign(context->extradata, context->extradata + context->extradata_size);
-        }
-    }
-    out_frame.insert(out_frame.end(), pkt->data, pkt->data + pkt->size);
-    return static_cast<qint32>(out_frame.size());
+
+    out_frame.assign(pkt->data, pkt->data + pkt->size);
+    return pkt->size;
 }
 
 qint32 H264Encoder::GetSequenceParams(quint8* out_buffer, qint32 out_buffer_size)
@@ -68,10 +59,4 @@ qint32 H264Encoder::GetSequenceParams(quint8* out_buffer, qint32 out_buffer_size
     }
     memcpy(out_buffer, context->extradata, size);
     return size;
-}
-
-bool H264Encoder::IsKeyFrame(AVPacketPtr pkt)
-{
-    //判断是否为关键帧
-    return pkt->flags & AV_PKT_FLAG_KEY;
 }

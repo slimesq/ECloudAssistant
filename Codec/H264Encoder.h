@@ -23,9 +23,6 @@ public:
     qint32 GetSequenceParams(quint8* out_buffer, qint32 out_buffer_size);
 
 private:
-    bool IsKeyFrame(AVPacketPtr pkt);
-
-private:
     AVConfig config_;
     std::unique_ptr<VideoEncoder> h264_encoder_;
 };
