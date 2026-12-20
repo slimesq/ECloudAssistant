@@ -5,8 +5,13 @@
 #include <QSurfaceFormat>
 #include <utility>
 
-static GLfloat vertices[] = {1.0f,  1.0f,  0.0f, 1.0f, 1.0f, 1.0f,  -1.0f, 0.0f, 1.0f, 0.0f,
-                             -1.0f, -1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f,  0.0f, 0.0f, 1.0f};
+static GLfloat vertices[] = {
+    // x      y      z       u     v
+    1.0f,  1.0f,  0.0f, 1.0f, 1.0f,  // 顶点 0
+    1.0f,  -1.0f, 0.0f, 1.0f, 0.0f,  // 顶点 1
+    -1.0f, -1.0f, 0.0f, 0.0f, 0.0f,  // 顶点 2
+    -1.0f, 1.0f,  0.0f, 0.0f, 1.0f   // 顶点 3
+};
 
 //索引
 static GLuint indices[] = {0, 1, 3, 1, 2, 3};
