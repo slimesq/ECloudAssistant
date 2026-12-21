@@ -397,7 +397,20 @@ glEnableVertexAttribArray(texCoord);
 
 ### 7.3 顺着第 5 个索引找顶点 2
 
-`glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr)` 从 EBO 的偏移 0 开始，读取 6 个无符号整数索引，每 3 个组成一个三角形。先从 EBO 查编号，再去 VBO 取数据。
+在 `paintGL()` 里，绑定 VAO 后，项目调用 `glDrawElements()` 按索引绘制视频矩形。
+
+```cpp
+glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+```
+
+| 第几个参数 | 参数名 | 本项目传入的值 | 含义 |
+| --- | --- | --- | --- |
+| 1 | `mode` | `GL_TRIANGLES` | 每 3 个索引组成一个独立的三角形 |
+| 2 | `count` | `6` | 从 EBO 读取 6 个索引，用 4 个不同的顶点画出 2 个三角形 |
+| 3 | `type` | `GL_UNSIGNED_INT` | 每个索引是一个 4 字节的无符号整数，与 `indices[]` 的元素类型 `GLuint` 对应 |
+| 4 | `indices` | `nullptr` | 第一个索引相对于 EBO 起点的字节偏移量，这里从偏移 0 开始读 |
+
+以第 5 个索引为例，先从 EBO 读出顶点编号，再按第 7.2 节配置的规则去 VBO 读取位置和纹理坐标。
 
 ```text
 EBO 字节偏移       0    4    8   12   16   20
